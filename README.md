@@ -39,7 +39,7 @@
 
 ## 🌟 Overview
 
-The **AI Mock Interview Platform** is a comprehensive full-stack application designed to help job seekers practice interviews with AI-powered question generation, answer evaluation, and personalized feedback. Built with modern technologies and featuring a beautiful, animated UI, this platform provides a realistic interview experience with intelligent analysis.
+The **AI Mock Interview Platform** is a comprehensive full-stack application designed to help job seekers practice interviews with AI powered question generation, answer evaluation, and personalized feedback. Built with modern technologies and featuring a beautiful, animated UI, this platform provides a realistic interview experience with intelligent analysis.
 
 ### 🎯 Key Benefits
 
