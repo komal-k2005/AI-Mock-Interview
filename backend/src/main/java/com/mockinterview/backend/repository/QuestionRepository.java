@@ -3,16 +3,47 @@ package com.mockinterview.backend.repository;
 import com.mockinterview.backend.entity.Question;
 import org.springframework.stereotype.Repository;
 
+import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 
 @Repository
 public class QuestionRepository {
-    // Placeholder implementation
-    public List<Question> findByInterviewId(Long interviewId) {
-        return List.of();
+
+    private static final String COLLECTION = "questions";
+    private final FirestoreStoreHelper store;
+
+    public QuestionRepository(FirestoreStoreHelper store) {
+        this.store = store;
     }
-    
+
+    public Optional<Question> findById(String id) {
+        return store.findById(COLLECTION, id, Question.class);
+    }
+
+    public List<Question> findByInterviewId(String interviewId) {
+        return store.findByField(
+                        COLLECTION,
+                        "interviewId",
+                        interviewId,
+                        Question.class,
+                        q -> interviewId != null && interviewId.equals(q.getInterviewId())
+                ).stream()
+                .sorted(Comparator.comparingInt(q -> q.getQuestionNumber() == null ? 0 : q.getQuestionNumber()))
+                .toList();
+    }
+
     public Question save(Question question) {
-        return question;
+        if (question.getId() == null || question.getId().isBlank()) {
+            question.setId(UUID.randomUUID().toString());
+        }
+        return store.save(COLLECTION, question.getId(), question);
+    }
+
+    public void deleteByInterviewId(String interviewId) {
+        for (Question q : findByInterviewId(interviewId)) {
+            store.deleteById(COLLECTION, q.getId());
+        }
     }
 }

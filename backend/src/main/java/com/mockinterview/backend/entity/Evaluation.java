@@ -1,24 +1,23 @@
 package com.mockinterview.backend.entity;
 
+import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-import lombok.AllArgsConstructor;
+
+import java.util.ArrayList;
+import java.util.List;
 
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
 public class Evaluation {
-    private Long id;
-    
-    private Interview interview;
-    
+    private String id;
+    private String interviewId;
     private Integer overallScore;
-    
     private Integer technicalScore;
-    
     private Integer communicationScore;
-    
+    private Integer relevanceScore;
     private String feedback;
-    
-    private String areasToImprove;
+    private List<String> strengths = new ArrayList<>();
+    private List<String> areasToImprove = new ArrayList<>();
 }
