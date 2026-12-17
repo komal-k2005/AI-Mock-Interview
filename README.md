@@ -252,13 +252,13 @@ npm install
 cp .env.example .env
 
 # Edit .env and add your Firebase config
-REACT_APP_FIREBASE_API_KEY=your-api-key
-REACT_APP_FIREBASE_AUTH_DOMAIN=your-project.firebaseapp.com
-REACT_APP_FIREBASE_PROJECT_ID=your-project-id
-REACT_APP_FIREBASE_STORAGE_BUCKET=your-project.appspot.com
-REACT_APP_FIREBASE_MESSAGING_SENDER_ID=your-sender-id
-REACT_APP_FIREBASE_APP_ID=your-app-id
-REACT_APP_FIREBASE_MEASUREMENT_ID=your-measurement-id
+VITE_FIREBASE_API_KEY=your-api-key
+VITE_FIREBASE_AUTH_DOMAIN=your-project.firebaseapp.com
+VITE_FIREBASE_PROJECT_ID=your-project-id
+VITE_FIREBASE_STORAGE_BUCKET=your-project.appspot.com
+VITE_FIREBASE_MESSAGING_SENDER_ID=your-sender-id
+VITE_FIREBASE_APP_ID=your-app-id
+VITE_FIREBASE_MEASUREMENT_ID=your-measurement-id
 ```
 
 4. **Run the frontend**
@@ -274,33 +274,30 @@ The frontend will start on `http://localhost:5173`
 
 ### Environment Variables
 
-#### Backend (.env)
+#### Backend (`.env` at repository root)
 ```env
 # OpenAI Configuration
 OPENAI_API_KEY=sk-proj-your-openai-api-key
+OPENAI_MODEL=gpt-4o-mini
 
-# Firebase Configuration
-GOOGLE_APPLICATION_CREDENTIALS=src/main/resources/firebase-service-account.json
-
-# Database Configuration (future)
-SPRING_DATASOURCE_URL=jdbc:mysql://localhost:3306/ai_mock_interview
-SPRING_DATASOURCE_USERNAME=root
-SPRING_DATASOURCE_PASSWORD=your-password
+# Firebase & Cloud Firestore Configuration
+GOOGLE_APPLICATION_CREDENTIALS=path/to/firebase-service-account.json
+FIREBASE_CONFIG_FILE=firebase-service-account.json
 ```
 
-#### Frontend (.env)
+#### Frontend (`frontend/.env`)
 ```env
 # Firebase Configuration
-REACT_APP_FIREBASE_API_KEY=your-api-key
-REACT_APP_FIREBASE_AUTH_DOMAIN=your-project.firebaseapp.com
-REACT_APP_FIREBASE_PROJECT_ID=your-project-id
-REACT_APP_FIREBASE_STORAGE_BUCKET=your-project.appspot.com
-REACT_APP_FIREBASE_MESSAGING_SENDER_ID=your-sender-id
-REACT_APP_FIREBASE_APP_ID=your-app-id
-REACT_APP_FIREBASE_MEASUREMENT_ID=your-measurement-id
+VITE_FIREBASE_API_KEY=your-api-key
+VITE_FIREBASE_AUTH_DOMAIN=your-project.firebaseapp.com
+VITE_FIREBASE_PROJECT_ID=your-project-id
+VITE_FIREBASE_STORAGE_BUCKET=your-project.appspot.com
+VITE_FIREBASE_MESSAGING_SENDER_ID=your-sender-id
+VITE_FIREBASE_APP_ID=your-app-id
+VITE_FIREBASE_MEASUREMENT_ID=your-measurement-id
 
 # API Configuration
-REACT_APP_API_URL=http://localhost:8080
+VITE_API_URL=http://localhost:8080
 ```
 
 ### Firebase Setup
