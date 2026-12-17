@@ -1,26 +1,23 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState } from 'react';
 import Sidebar from '../components/Sidebar';
 import Card from '../components/Card';
 import Button from '../components/Button';
 
-const Profile = () => {
-  const [user, setUser] = useState(null);
-  const [editing, setEditing] = useState(false);
-  const [formData, setFormData] = useState({
-    name: '',
-    email: '',
-  });
-  const navigate = useNavigate();
+const readStoredUser = () => {
+  try {
+    return JSON.parse(localStorage.getItem('user') || '{}');
+  } catch {
+    return {};
+  }
+};
 
-  useEffect(() => {
-    const userData = JSON.parse(localStorage.getItem('user') || '{}');
-    setUser(userData);
-    setFormData({
-      name: userData.name || '',
-      email: userData.email || '',
-    });
-  }, []);
+const Profile = () => {
+  const [user, setUser] = useState(readStoredUser);
+  const [editing, setEditing] = useState(false);
+  const [formData, setFormData] = useState(() => ({
+    name: readStoredUser().name || '',
+    email: readStoredUser().email || '',
+  }));
 
   const handleEdit = () => {
     setEditing(true);
@@ -59,7 +56,7 @@ const Profile = () => {
   return (
     <div className="flex">
       <Sidebar />
-      <div className="ml-64 flex-1 p-8">
+      <div className="md:ml-64 flex-1 p-6 md:p-8">
         <h1 className="text-3xl font-bold text-gray-800 mb-8">Profile</h1>
         
         <Card className="max-w-2xl">

@@ -1,5 +1,3 @@
-import React from 'react';
-
 const Button = ({ children, onClick, type = 'button', variant = 'primary', disabled = false, className = '' }) => {
   const baseStyles = 'px-6 py-3 rounded-lg font-semibold transition-all duration-200 shadow-sm';
   

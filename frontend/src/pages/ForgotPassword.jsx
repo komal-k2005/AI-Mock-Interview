@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { resetPassword } from '../services/firebase';
 import Button from '../components/Button';
@@ -25,7 +25,7 @@ const ForgotPassword = () => {
       } else {
         setError(result.error);
       }
-    } catch (err) {
+    } catch {
       setError('Failed to send password reset email. Please try again.');
     } finally {
       setLoading(false);

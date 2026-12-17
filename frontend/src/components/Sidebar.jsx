@@ -1,4 +1,3 @@
-import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
 
 const Sidebar = () => {
@@ -11,7 +10,7 @@ const Sidebar = () => {
   ];
 
   return (
-    <div className="w-64 bg-gradient-to-b from-gray-900 to-gray-800 text-white min-h-screen fixed left-0 top-16 shadow-2xl border-r border-gray-700">
+    <div className="hidden md:block w-64 bg-gradient-to-b from-gray-900 to-gray-800 text-white min-h-screen fixed left-0 top-16 shadow-2xl border-r border-gray-700 print:hidden">
       <div className="p-6">
         <div className="mb-8">
           <h2 className="text-xl font-bold bg-gradient-to-r from-indigo-400 to-purple-400 bg-clip-text text-transparent">

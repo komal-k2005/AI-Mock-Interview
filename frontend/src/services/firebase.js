@@ -1,17 +1,17 @@
 import { initializeApp } from 'firebase/app';
-import { 
-  getAuth, 
-  GoogleAuthProvider, 
-  signInWithPopup, 
-  createUserWithEmailAndPassword, 
-  signInWithEmailAndPassword, 
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
   sendEmailVerification,
+  updateProfile,
   onAuthStateChanged,
   signOut,
-  sendPasswordResetEmail
+  sendPasswordResetEmail,
 } from 'firebase/auth';
 
-// Firebase configuration - use environment variables in production
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
   authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
@@ -19,48 +19,53 @@ const firebaseConfig = {
   storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
   messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
-  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID
+  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID,
 };
 
-// Initialize Firebase
-const app = initializeApp(firebaseConfig);
-const auth = getAuth(app);
-const googleProvider = new GoogleAuthProvider();
+export const isFirebaseConfigured = () =>
+  Boolean(
+    firebaseConfig.apiKey &&
+      !firebaseConfig.apiKey.startsWith('your-') &&
+      firebaseConfig.authDomain &&
+      firebaseConfig.projectId
+  );
 
-// Add additional scopes for better Google integration
-googleProvider.addScope('email');
-googleProvider.addScope('profile');
+let auth = null;
+let googleProvider = null;
 
-// Set custom parameters for better user experience
-googleProvider.setCustomParameters({
-  prompt: 'select_account',
-  login_hint: ''
-});
+if (isFirebaseConfigured()) {
+  const app = initializeApp(firebaseConfig);
+  auth = getAuth(app);
+  googleProvider = new GoogleAuthProvider();
+  googleProvider.addScope('email');
+  googleProvider.addScope('profile');
+  googleProvider.setCustomParameters({
+    prompt: 'select_account',
+  });
+}
 
-// Helper function to check Firebase configuration
 export const checkFirebaseConfig = () => {
   const issues = [];
-  
-  if (!firebaseConfig.apiKey) {
+  if (!firebaseConfig.apiKey || firebaseConfig.apiKey.startsWith('your-')) {
     issues.push('Firebase API key is not configured');
   }
-  if (!firebaseConfig.authDomain) {
+  if (!firebaseConfig.authDomain || firebaseConfig.authDomain.startsWith('your-')) {
     issues.push('Firebase authDomain is not configured');
   }
-  if (!firebaseConfig.projectId) {
+  if (!firebaseConfig.projectId || firebaseConfig.projectId.startsWith('your-')) {
     issues.push('Firebase projectId is not configured');
   }
-  
   return issues;
 };
 
-// Google Sign-In
 export const signInWithGoogle = async () => {
+  if (!auth || !googleProvider) {
+    return { success: false, error: 'Firebase is not configured. Use email login or Demo Mode.' };
+  }
   try {
     const result = await signInWithPopup(auth, googleProvider);
     const user = result.user;
     const idToken = await user.getIdToken();
-    
     return { success: true, user, idToken };
   } catch (error) {
     let errorMessage = 'Google Sign-In failed. Please try again.';
@@ -75,44 +80,49 @@ export const signInWithGoogle = async () => {
     } else if (error.message) {
       errorMessage = `Google Sign-In failed: ${error.message}`;
     }
-    
     return { success: false, error: errorMessage };
   }
 };
 
-// Email/Password Registration
 export const registerWithEmailPassword = async (email, password, name) => {
+  if (!auth) {
+    return { success: false, unconfigured: true, error: 'Firebase is not configured.' };
+  }
   try {
     const userCredential = await createUserWithEmailAndPassword(auth, email, password);
     const user = userCredential.user;
-    
-    await user.updateProfile({ displayName: name });
+    if (name) {
+      await updateProfile(user, { displayName: name });
+    }
     await sendEmailVerification(user);
-    
-    return { success: true, user, message: 'Registration successful. Please check your email for verification.' };
+    return {
+      success: true,
+      user,
+      message: 'Registration successful. Please check your email for verification.',
+    };
   } catch (error) {
     return { success: false, error: error.message };
   }
 };
 
-// Email/Password Login
 export const loginWithEmailPassword = async (email, password) => {
+  if (!auth) {
+    return { success: false, unconfigured: true, error: 'Firebase is not configured.' };
+  }
   try {
     const userCredential = await signInWithEmailAndPassword(auth, email, password);
     const user = userCredential.user;
     const idToken = await user.getIdToken();
-    
     if (!user.emailVerified) {
       return { success: false, error: 'Please verify your email before logging in.' };
     }
-    
     return { success: true, user, idToken };
   } catch (error) {
     let errorMessage = 'Login failed. Please check your credentials.';
     if (error.code === 'auth/user-not-found') {
       errorMessage = 'No account found with this email. Please register first.';
-    } else if (error.code === 'auth/wrong-password') {
-      errorMessage = 'Incorrect password. Please try again or use "Forgot Password".';
+    } else if (error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') {
+      errorMessage = 'Incorrect email or password. Please try again or use "Forgot Password".';
     } else if (error.code === 'auth/invalid-email') {
       errorMessage = 'Invalid email address.';
     } else if (error.code === 'auth/user-disabled') {
@@ -122,13 +132,14 @@ export const loginWithEmailPassword = async (email, password) => {
     } else if (error.message) {
       errorMessage = error.message;
     }
-    
     return { success: false, error: errorMessage };
   }
 };
 
-// Password Reset
 export const resetPassword = async (email) => {
+  if (!auth) {
+    return { success: false, error: 'Firebase is not configured in this environment.' };
+  }
   try {
     await sendPasswordResetEmail(auth, email);
     return { success: true, message: 'Password reset email sent successfully' };
@@ -143,18 +154,29 @@ export const resetPassword = async (email) => {
     } else if (error.message) {
       errorMessage = error.message;
     }
-    
     return { success: false, error: errorMessage };
   }
 };
 
-// Auth State Observer
+export const sendVerificationEmail = async (user) => {
+  if (!user) {
+    return { success: false, error: 'No user logged in.' };
+  }
+  await sendEmailVerification(user);
+  return { success: true };
+};
+
 export const onAuthStateChange = (callback) => {
+  if (!auth) {
+    return () => {};
+  }
   return onAuthStateChanged(auth, callback);
 };
 
-// Logout
 export const logout = async () => {
+  if (!auth) {
+    return { success: true };
+  }
   try {
     await signOut(auth);
     return { success: true };
@@ -163,15 +185,11 @@ export const logout = async () => {
   }
 };
 
-// Get current user
-export const getCurrentUser = () => {
-  return auth.currentUser;
-};
+export const getCurrentUser = () => (auth ? auth.currentUser : null);
 
-// Reload user (to check email verification status)
 export const reloadUser = async () => {
   try {
-    const user = auth.currentUser;
+    const user = auth?.currentUser;
     if (user) {
       await user.reload();
       return { success: true, user };

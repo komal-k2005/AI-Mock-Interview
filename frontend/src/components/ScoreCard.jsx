@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 const ScoreCard = ({ label, score, color = 'indigo' }) => {
   const [animatedScore, setAnimatedScore] = useState(0);

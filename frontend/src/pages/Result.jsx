@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { interviewAPI } from '../services/api';
 import ScoreCard from '../components/ScoreCard';
@@ -8,17 +8,18 @@ import Button from '../components/Button';
 const Result = () => {
   const { id } = useParams();
   const navigate = useNavigate();
-  const [interview, setInterview] = useState(null);
+  const [details, setDetails] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [aiEnabled, setAiEnabled] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     const fetchInterview = async () => {
       try {
         const response = await interviewAPI.getById(id);
-        setInterview(response.data);
-      } catch (error) {
-        console.error('Error fetching interview:', error);
+        setDetails(response.data);
+      } catch (err) {
+        console.error('Error fetching interview:', err);
+        setError('Could not load interview report. Please check if the interview exists.');
       } finally {
         setLoading(false);
       }
@@ -27,142 +28,220 @@ const Result = () => {
     fetchInterview();
   }, [id]);
 
+  const handleDownloadMarkdown = () => {
+    if (!details) return;
+    const interview = details.interview || details;
+    const questions = details.questions || [];
+    const answers = details.answers || [];
+    const answerByQ = Object.fromEntries(answers.map((a) => [a.questionId, a]));
+
+    const lines = [
+      `# AI Mock Interview Report — ${interview.targetRole || 'Interview'}`,
+      interview.targetCompany ? `Company: ${interview.targetCompany}` : '',
+      `Level: ${interview.experienceLevel || 'Mid-Level'} | Type: ${interview.interviewType || 'Mixed'} | Difficulty: ${interview.difficulty || 'Medium'}`,
+      '',
+      `## Scores`,
+      `- Overall: ${interview.overallScore ?? 0}%`,
+      `- Technical: ${interview.technicalScore ?? 0}%`,
+      `- Communication: ${interview.communicationScore ?? 0}%`,
+      `- Resume/JD Relevance: ${interview.relevanceScore ?? 0}%`,
+      '',
+      `## Summary Feedback`,
+      interview.feedback || 'No feedback available yet.',
+      '',
+      `## Strengths`,
+      ...(interview.strengths || []).map((s) => `- ${s}`),
+      '',
+      `## Areas to Improve`,
+      ...(interview.areasToImprove || []).map((s) => `- ${s}`),
+      '',
+      `## Question-by-Question Review`,
+      ...questions.flatMap((q, i) => {
+        const a = answerByQ[q.id];
+        return [
+          `### Q${i + 1}: ${q.questionText}`,
+          `Answer: ${a?.answerText || '_Skipped_'}`,
+          a ? `Score: ${a.score}% — ${a.feedback}` : '',
+          '',
+        ];
+      }),
+    ];
+
+    const blob = new Blob([lines.filter((l) => l !== undefined).join('\n')], { type: 'text/markdown' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `interview-report-${id}.md`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-screen">
-        <div className="text-xl text-gray-600">Loading results...</div>
+        <div className="text-xl text-gray-600">Loading interview report...</div>
       </div>
     );
   }
 
-  // Placeholder data since we're not using real database
-  const placeholderResult = {
-    overallScore: 78,
-    technicalScore: 82,
-    communicationScore: 74,
-    feedback: "Good performance overall. You demonstrated strong technical knowledge but could improve your communication skills.",
-    areasToImprove: [
-      "Provide more detailed explanations",
-      "Practice articulating your thought process",
-      "Work on time management during interviews"
-    ]
-  };
+  if (error || !details) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-screen px-4">
+        <p className="text-lg text-gray-700 mb-4">{error || 'Report not found.'}</p>
+        <Button onClick={() => navigate('/dashboard')}>Back to Dashboard</Button>
+      </div>
+    );
+  }
+
+  const interview = details.interview || details;
+  const questions = details.questions || [];
+  const answers = details.answers || [];
+  const answerByQuestionId = Object.fromEntries(answers.map((a) => [a.questionId, a]));
+  const aiEnabled = Boolean(details.aiEnabled);
 
   return (
-    <div className="min-h-screen bg-gray-100 p-8">
-      <div className="max-w-4xl mx-auto">
-        <div className="flex justify-between items-center mb-8">
-          <div className="flex items-center space-x-3">
-            <h1 className="text-3xl font-bold text-gray-800">Interview Results</h1>
-            {aiEnabled && (
-              <div className="flex items-center space-x-2 bg-gradient-to-r from-purple-500 to-indigo-500 text-white px-3 py-1 rounded-full text-sm">
-                <span className="animate-pulse">●</span>
-                <span>AI Analysis</span>
-              </div>
-            )}
+    <div className="min-h-screen bg-slate-50 p-6 md:p-8">
+      <div className="max-w-5xl mx-auto">
+        <div className="flex flex-wrap justify-between items-center gap-4 mb-8">
+          <div>
+            <div className="flex items-center space-x-3">
+              <h1 className="text-3xl font-bold text-slate-800">Interview Report</h1>
+              <span className="bg-gradient-to-r from-purple-500 to-indigo-500 text-white px-3 py-1 rounded-full text-xs font-semibold">
+                {aiEnabled ? 'AI Evaluated' : 'Smart Rubric Evaluated'}
+              </span>
+            </div>
+            <p className="text-slate-600 mt-1">
+              {interview.targetRole}
+              {interview.targetCompany ? ` • ${interview.targetCompany}` : ''} • {interview.experienceLevel || 'Mid-Level'} •{' '}
+              {answers.length}/{questions.length} answered
+            </p>
           </div>
-          <Button onClick={() => navigate('/dashboard')} variant="secondary">
-            Back to Dashboard
-          </Button>
+          <div className="flex flex-wrap gap-2 print:hidden">
+            <Button onClick={handleDownloadMarkdown} variant="secondary" className="py-2 px-4 text-sm">
+              ⬇ Export Markdown
+            </Button>
+            <Button onClick={() => window.print()} variant="secondary" className="py-2 px-4 text-sm">
+              🖨 Print / PDF
+            </Button>
+            <Button onClick={() => navigate('/dashboard')} variant="secondary" className="py-2 px-4 text-sm">
+              Dashboard
+            </Button>
+          </div>
         </div>
 
-        {/* AI Summary Card */}
-        {aiEnabled && (
-          <div className="bg-gradient-to-r from-indigo-50 to-purple-50 border border-indigo-200 rounded-lg p-6 mb-8">
-            <div className="flex items-start space-x-3">
-              <div className="text-3xl">🤖</div>
-              <div>
-                <h3 className="font-semibold text-indigo-800 mb-2">AI-Powered Analysis</h3>
-                <p className="text-sm text-indigo-700">
-                  Your interview performance was analyzed using advanced AI algorithms. 
-                  The feedback below is generated based on your answers, technical accuracy, 
-                  communication skills, and overall interview performance.
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-          <ScoreCard label="Overall Score" score={placeholderResult.overallScore} color="indigo" />
-          <ScoreCard label="Technical Score" score={placeholderResult.technicalScore} color="green" />
-          <ScoreCard label="Communication Score" score={placeholderResult.communicationScore} color="blue" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-8">
+          <ScoreCard label="Overall Score" score={interview.overallScore || 0} color="indigo" />
+          <ScoreCard label="Technical Depth" score={interview.technicalScore || 0} color="green" />
+          <ScoreCard label="Communication" score={interview.communicationScore || 0} color="blue" />
+          <ScoreCard label="Resume/JD Fit" score={interview.relevanceScore || 0} color="purple" />
         </div>
 
-        <Card title="AI Feedback" className="mb-6">
-          <div className="flex items-start space-x-3 mb-4">
-            <div className="text-2xl">💡</div>
-            <div>
-              <h4 className="font-semibold text-gray-800 mb-1">
-                {aiEnabled ? "AI-Generated Feedback" : "General Feedback"}
-              </h4>
-              <p className="text-sm text-gray-500">
-                {aiEnabled ? "Powered by GPT-3.5-turbo" : "Add OpenAI API key for AI feedback"}
-              </p>
+        {interview.tailoredWithResume && (
+          <Card title="Resume & Job Description Alignment" className="mb-6">
+            <div className="flex items-center justify-between mb-4">
+              <span className="text-sm text-gray-600">Pre-Interview Resume–JD Match Score</span>
+              <span className="text-lg font-bold text-indigo-700">{interview.resumeMatchScore || 0}%</span>
             </div>
-          </div>
-          <p className="text-gray-700 leading-relaxed">
-            {placeholderResult.feedback}
-          </p>
-        </Card>
-
-        <Card title="AI-Identified Areas to Improve" className="mb-6">
-          <div className="flex items-start space-x-3 mb-4">
-            <div className="text-2xl">🎯</div>
-            <div>
-              <h4 className="font-semibold text-gray-800 mb-1">
-                {aiEnabled ? "AI-Recommended Improvements" : "General Improvements"}
-              </h4>
-              <p className="text-sm text-gray-500">
-                {aiEnabled ? "Based on your interview performance analysis" : "Standard recommendations"}
-              </p>
-            </div>
-          </div>
-          <ul className="space-y-3">
-            {placeholderResult.areasToImprove.map((area, index) => (
-              <li key={index} className="flex items-start">
-                <span className="text-indigo-600 mr-3">•</span>
-                <span className="text-gray-700">{area}</span>
-              </li>
-            ))}
-          </ul>
-        </Card>
-
-        {/* AI Insights Panel */}
-        {aiEnabled && (
-          <div className="bg-white rounded-lg shadow-md p-6 mb-6">
-            <h3 className="font-semibold text-gray-800 mb-4 flex items-center space-x-2">
-              <span>🚀</span>
-              <span>AI Performance Insights</span>
-            </h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="bg-gradient-to-r from-green-50 to-emerald-50 p-4 rounded-lg">
-                <h4 className="font-medium text-green-800 mb-2">Strengths</h4>
-                <ul className="text-sm text-green-700 space-y-1">
-                  <li>• Strong technical knowledge</li>
-                  <li>• Good problem-solving approach</li>
-                  <li>• Clear communication style</li>
-                </ul>
+              <div>
+                <h4 className="text-xs font-bold uppercase text-emerald-700 mb-2">Matched Skills</h4>
+                <div className="flex flex-wrap gap-1.5">
+                  {(interview.matchedSkills?.length ? interview.matchedSkills : ['General engineering skills']).map((s, i) => (
+                    <span key={i} className="text-xs bg-emerald-100 text-emerald-800 px-2.5 py-1 rounded-full">
+                      ✓ {s}
+                    </span>
+                  ))}
+                </div>
               </div>
-              <div className="bg-gradient-to-r from-orange-50 to-red-50 p-4 rounded-lg">
-                <h4 className="font-medium text-orange-800 mb-2">Growth Areas</h4>
-                <ul className="text-sm text-orange-700 space-y-1">
-                  <li>• Provide more specific examples</li>
-                  <li>• Practice time management</li>
-                  <li>• Deepen technical explanations</li>
-                </ul>
+              <div>
+                <h4 className="text-xs font-bold uppercase text-amber-700 mb-2">JD Skill Gaps Probed</h4>
+                <div className="flex flex-wrap gap-1.5">
+                  {(interview.gapSkills?.length ? interview.gapSkills : ['No critical gaps']).map((s, i) => (
+                    <span key={i} className="text-xs bg-amber-100 text-amber-800 px-2.5 py-1 rounded-full">
+                      ⚡ {s}
+                    </span>
+                  ))}
+                </div>
               </div>
             </div>
-          </div>
+          </Card>
         )}
 
-        <div className="flex space-x-4">
+        <Card title="Executive Feedback" className="mb-6">
+          <p className="text-gray-700 leading-relaxed mb-5">
+            {interview.feedback || 'Complete questions in this interview to generate personalized summary feedback.'}
+          </p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="bg-emerald-50 p-4 rounded-lg border border-emerald-100">
+              <h4 className="font-semibold text-emerald-900 mb-2">Strengths</h4>
+              <ul className="text-sm text-emerald-800 space-y-1.5">
+                {(interview.strengths?.length ? interview.strengths : ['Completed tailored practice prompts']).map((item, idx) => (
+                  <li key={idx}>• {item}</li>
+                ))}
+              </ul>
+            </div>
+            <div className="bg-amber-50 p-4 rounded-lg border border-amber-100">
+              <h4 className="font-semibold text-amber-900 mb-2">Next Areas to Improve</h4>
+              <ul className="text-sm text-amber-800 space-y-1.5">
+                {(interview.areasToImprove?.length ? interview.areasToImprove : ['Submit answers to unlock targeted coaching']).map((item, idx) => (
+                  <li key={idx}>• {item}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </Card>
+
+        <Card title="Question-by-Question Review" className="mb-8">
+          <div className="space-y-4">
+            {questions.map((q, idx) => {
+              const a = answerByQuestionId[q.id];
+              return (
+                <div key={q.id || idx} className="p-4 rounded-xl border border-slate-200 bg-slate-50/60">
+                  <div className="flex flex-wrap justify-between items-center gap-2 mb-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-indigo-700">Q{idx + 1}</span>
+                      {q.focusSource && (
+                        <span className="text-xs bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded-full font-medium">
+                          {q.focusSource}
+                        </span>
+                      )}
+                    </div>
+                    {a ? (
+                      <span className="text-sm font-bold text-emerald-700 bg-emerald-100 px-3 py-0.5 rounded-full">
+                        {a.score}/100
+                      </span>
+                    ) : (
+                      <span className="text-xs font-medium text-gray-500 bg-gray-200 px-2.5 py-0.5 rounded-full">
+                        Skipped
+                      </span>
+                    )}
+                  </div>
+                  <p className="font-semibold text-gray-800 mb-2">{q.questionText}</p>
+                  {a && (
+                    <>
+                      <p className="text-sm text-gray-600 bg-white p-3 rounded-lg border border-slate-200 mb-2">
+                        <strong className="text-gray-800">Your Answer:</strong> {a.answerText}
+                      </p>
+                      <p className="text-sm text-emerald-800">
+                        <strong>Feedback:</strong> {a.feedback} {a.assessment}
+                      </p>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+
+        <div className="flex flex-wrap gap-4 print:hidden">
           <Button onClick={() => navigate('/interview-setup')} className="flex-1">
-            Start New Interview
+            🚀 Start New Tailored Interview
           </Button>
-          <Button onClick={() => navigate('/dashboard')} variant="secondary" className="flex-1">
-            View Dashboard
-          </Button>
+          {interview.status !== 'COMPLETED' && (
+            <Button onClick={() => navigate(`/interview/${id}`)} variant="secondary" className="flex-1">
+              Resume This Interview
+            </Button>
+          )}
         </div>
       </div>
     </div>

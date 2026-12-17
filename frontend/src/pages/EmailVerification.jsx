@@ -1,11 +1,10 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { reloadUser, getCurrentUser } from '../services/firebase';
+import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { reloadUser, getCurrentUser, sendVerificationEmail } from '../services/firebase';
 import Button from '../components/Button';
 import Card from '../components/Card';
 
 const EmailVerification = () => {
-  const [searchParams] = useSearchParams();
   const [status, setStatus] = useState('loading');
   const [message, setMessage] = useState('');
   const navigate = useNavigate();
@@ -20,9 +19,8 @@ const EmailVerification = () => {
           return;
         }
 
-        // Reload user to get latest email verification status
         const result = await reloadUser();
-        
+
         if (result.success && result.user.emailVerified) {
           setStatus('success');
           setMessage('Email verified successfully! Redirecting to dashboard...');
@@ -33,7 +31,7 @@ const EmailVerification = () => {
           setStatus('pending');
           setMessage('Email not yet verified. Please check your email and click the verification link.');
         }
-      } catch (error) {
+      } catch {
         setStatus('error');
         setMessage('Error checking email verification status.');
       }
@@ -46,11 +44,11 @@ const EmailVerification = () => {
     try {
       const user = getCurrentUser();
       if (user) {
-        await user.sendEmailVerification();
+        await sendVerificationEmail(user);
         setStatus('pending');
         setMessage('Verification email sent again. Please check your inbox.');
       }
-    } catch (error) {
+    } catch {
       setStatus('error');
       setMessage('Error sending verification email.');
     }
@@ -64,7 +62,7 @@ const EmailVerification = () => {
     <div className="min-h-screen bg-gray-100 flex items-center justify-center px-4">
       <Card className="w-full max-w-md text-center">
         <h2 className="text-3xl font-bold text-gray-800 mb-6">Email Verification</h2>
-        
+
         {status === 'loading' && (
           <div className="text-gray-600">
             <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600 mx-auto mb-4"></div>
