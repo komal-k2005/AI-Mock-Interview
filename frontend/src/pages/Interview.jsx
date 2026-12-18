@@ -25,6 +25,8 @@ const Interview = () => {
   const [aiEnabled, setAiEnabled] = useState(false);
   const [hintData, setHintData] = useState(null);
   const [loadingHint, setLoadingHint] = useState(false);
+  const [sampleAnswerData, setSampleAnswerData] = useState(null);
+  const [loadingSample, setLoadingSample] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [error, setError] = useState('');
 
@@ -79,6 +81,7 @@ const Interview = () => {
     setAnswer(saved?.answerText || '');
     setFeedback(saved || null);
     setHintData(null);
+    setSampleAnswerData(null);
     setElapsedSeconds(0);
     setError('');
   };
@@ -147,6 +150,28 @@ const Interview = () => {
       });
     } finally {
       setLoadingHint(false);
+    }
+  };
+
+  const handleGetSampleAnswer = async () => {
+    if (sampleAnswerData) {
+      setSampleAnswerData(null);
+      return;
+    }
+    const currentQuestion = questions[currentQuestionIndex];
+    setLoadingSample(true);
+    try {
+      const response = await questionAPI.getSampleAnswer(currentQuestion.id);
+      setSampleAnswerData(response.data);
+    } catch {
+      setSampleAnswerData({
+        sampleAnswer:
+          currentQuestion.sampleAnswer ||
+          'Start with a clear summary, walk through your concrete actions or tradeoffs from a real project, and end with measurable results.',
+        expectedPoints: currentQuestion.expectedPoints || [],
+      });
+    } finally {
+      setLoadingSample(false);
     }
   };
 
@@ -279,14 +304,24 @@ const Interview = () => {
               <h3 className="text-lg font-semibold text-gray-800">Your Answer</h3>
               <span className="text-xs text-gray-400">{wordCount} words</span>
             </div>
-            <button
-              type="button"
-              onClick={handleGetHint}
-              disabled={loadingHint}
-              className="text-indigo-600 hover:text-indigo-800 text-sm font-semibold"
-            >
-              {loadingHint ? 'Loading Hint...' : hintData ? 'Hide Hint' : '💡 Get Tailored Hint'}
-            </button>
+            <div className="flex items-center gap-4">
+              <button
+                type="button"
+                onClick={handleGetHint}
+                disabled={loadingHint}
+                className="text-indigo-600 hover:text-indigo-800 text-sm font-semibold"
+              >
+                {loadingHint ? 'Loading Hint...' : hintData ? 'Hide Hint' : '💡 Get Tailored Hint'}
+              </button>
+              <button
+                type="button"
+                onClick={handleGetSampleAnswer}
+                disabled={loadingSample}
+                className="text-purple-600 hover:text-purple-800 text-sm font-semibold"
+              >
+                {loadingSample ? 'Loading Answer...' : sampleAnswerData ? 'Hide Sample Answer' : '📖 Sample Ideal Answer'}
+              </button>
+            </div>
           </div>
 
           <textarea
@@ -309,6 +344,18 @@ const Interview = () => {
                   ))}
                 </div>
               )}
+            </div>
+          )}
+
+          {sampleAnswerData && (
+            <div className="mt-4 p-4 bg-purple-50 border border-purple-200 rounded-lg">
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <h4 className="font-semibold text-purple-900">📖 How to Answer (Sample Ideal Answer)</h4>
+                <span className="text-xs text-purple-700 font-medium">
+                  {currentQuestion.category?.toLowerCase().includes('hr') ? 'STAR Method' : '4-Step Technical + Metric'}
+                </span>
+              </div>
+              <p className="text-purple-900 text-sm leading-relaxed">{sampleAnswerData.sampleAnswer}</p>
             </div>
           )}
 

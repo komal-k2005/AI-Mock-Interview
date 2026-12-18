@@ -59,9 +59,10 @@ const Result = () => {
       ...questions.flatMap((q, i) => {
         const a = answerByQ[q.id];
         return [
-          `### Q${i + 1}: ${q.questionText}`,
+          `### Q${i + 1} (${q.difficulty || 'Medium'} • ${q.category || 'Interview'}): ${q.questionText}`,
           `Answer: ${a?.answerText || '_Skipped_'}`,
           a ? `Score: ${a.score}% — ${a.feedback}` : '',
+          q.sampleAnswer ? `Sample Ideal Answer: ${q.sampleAnswer}` : '',
           '',
         ];
       }),
@@ -222,10 +223,20 @@ const Result = () => {
                       <p className="text-sm text-gray-600 bg-white p-3 rounded-lg border border-slate-200 mb-2">
                         <strong className="text-gray-800">Your Answer:</strong> {a.answerText}
                       </p>
-                      <p className="text-sm text-emerald-800">
+                      <p className="text-sm text-emerald-800 mb-2">
                         <strong>Feedback:</strong> {a.feedback} {a.assessment}
                       </p>
                     </>
+                  )}
+                  {q.sampleAnswer && (
+                    <details className="mt-2">
+                      <summary className="cursor-pointer text-xs font-semibold text-indigo-600 hover:text-indigo-800">
+                        📖 View Sample Ideal Answer
+                      </summary>
+                      <p className="mt-2 text-sm text-slate-700 bg-indigo-50/70 p-3 rounded-lg border border-indigo-100">
+                        {q.sampleAnswer}
+                      </p>
+                    </details>
                   )}
                 </div>
               );

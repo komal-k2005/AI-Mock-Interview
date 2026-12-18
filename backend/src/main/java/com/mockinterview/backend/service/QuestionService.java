@@ -125,4 +125,18 @@ public class QuestionService {
             return hint;
         });
     }
+
+    public Optional<Map<String, Object>> getSampleAnswer(String questionId) {
+        return questionRepository.findById(questionId).map(q -> {
+            Map<String, Object> result = new HashMap<>();
+            result.put("questionId", q.getId());
+            result.put("category", q.getCategory());
+            result.put("difficulty", q.getDifficulty());
+            result.put("sampleAnswer", q.getSampleAnswer() != null && !q.getSampleAnswer().isBlank()
+                    ? q.getSampleAnswer()
+                    : "Begin with a direct summary, walk through your concrete actions or architectural choices using a real project example, and finish with a measurable result.");
+            result.put("expectedPoints", q.getExpectedPoints());
+            return result;
+        });
+    }
 }

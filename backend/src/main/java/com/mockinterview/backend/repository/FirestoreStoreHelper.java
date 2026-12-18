@@ -4,6 +4,7 @@ import com.google.cloud.firestore.DocumentSnapshot;
 import com.google.cloud.firestore.Firestore;
 import com.google.cloud.firestore.QueryDocumentSnapshot;
 import com.google.cloud.firestore.QuerySnapshot;
+import com.google.cloud.firestore.WriteBatch;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 
 /**
@@ -24,6 +26,7 @@ import java.util.function.Predicate;
 public class FirestoreStoreHelper {
 
     private static final Logger log = LoggerFactory.getLogger(FirestoreStoreHelper.class);
+    private static final long FIRESTORE_TIMEOUT_SECONDS = 4L;
 
     @Autowired(required = false)
     private Firestore firestore;
@@ -46,12 +49,32 @@ public class FirestoreStoreHelper {
         localCollection(collection).put(id, entity);
         if (firestore != null) {
             try {
-                firestore.collection(collection).document(id).set(entity).get();
+                firestore.collection(collection).document(id).set(entity)
+                        .get(FIRESTORE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             } catch (Exception e) {
                 log.warn("Firestore save failed for {}/{} ({}); kept in memory.", collection, id, e.getMessage());
             }
         }
         return entity;
+    }
+
+    public <T> void saveAll(String collection, Map<String, T> entities) {
+        if (entities == null || entities.isEmpty()) {
+            return;
+        }
+        Map<String, Object> local = localCollection(collection);
+        local.putAll(entities);
+        if (firestore != null) {
+            try {
+                WriteBatch batch = firestore.batch();
+                for (Map.Entry<String, T> entry : entities.entrySet()) {
+                    batch.set(firestore.collection(collection).document(entry.getKey()), entry.getValue());
+                }
+                batch.commit().get(FIRESTORE_TIMEOUT_SECONDS + 2, TimeUnit.SECONDS);
+            } catch (Exception e) {
+                log.warn("Firestore batch save failed for {} ({}); kept in memory.", collection, e.getMessage());
+            }
+        }
     }
 
     public <T> Optional<T> findById(String collection, String id, Class<T> clazz) {
@@ -60,7 +83,8 @@ public class FirestoreStoreHelper {
         }
         if (firestore != null) {
             try {
-                DocumentSnapshot snapshot = firestore.collection(collection).document(id).get().get();
+                DocumentSnapshot snapshot = firestore.collection(collection).document(id).get()
+                        .get(FIRESTORE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
                 if (snapshot.exists()) {
                     T obj = snapshot.toObject(clazz);
                     if (obj != null) {
@@ -79,7 +103,8 @@ public class FirestoreStoreHelper {
     public <T> List<T> findByField(String collection, String field, Object value, Class<T> clazz, Predicate<T> localFilter) {
         if (firestore != null && value != null) {
             try {
-                QuerySnapshot snapshot = firestore.collection(collection).whereEqualTo(field, value).get().get();
+                QuerySnapshot snapshot = firestore.collection(collection).whereEqualTo(field, value).get()
+                        .get(FIRESTORE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
                 List<T> results = new ArrayList<>();
                 for (QueryDocumentSnapshot doc : snapshot.getDocuments()) {
                     T obj = doc.toObject(clazz);
@@ -107,7 +132,8 @@ public class FirestoreStoreHelper {
     public <T> List<T> findAll(String collection, Class<T> clazz) {
         if (firestore != null) {
             try {
-                QuerySnapshot snapshot = firestore.collection(collection).get().get();
+                QuerySnapshot snapshot = firestore.collection(collection).get()
+                        .get(FIRESTORE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
                 List<T> results = new ArrayList<>();
                 for (QueryDocumentSnapshot doc : snapshot.getDocuments()) {
                     T obj = doc.toObject(clazz);
@@ -136,7 +162,8 @@ public class FirestoreStoreHelper {
         localCollection(collection).remove(id);
         if (firestore != null) {
             try {
-                firestore.collection(collection).document(id).delete().get();
+                firestore.collection(collection).document(id).delete()
+                        .get(FIRESTORE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             } catch (Exception e) {
                 log.warn("Firestore delete failed for {}/{} ({}).", collection, id, e.getMessage());
             }

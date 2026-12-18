@@ -84,10 +84,14 @@ class InterviewFlowIntegrationTest {
         List<Map<String, Object>> questions = (List<Map<String, Object>>) qResponse.get("questions");
         String firstQuestionId = (String) questions.get(0).get("id");
 
-        // 4. Fetch tailored hint
+        // 4. Fetch tailored hint and sample ideal answer
         mockMvc.perform(get("/api/questions/{id}/hint", firstQuestionId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.hint").isNotEmpty());
+
+        mockMvc.perform(get("/api/questions/{id}/sample-answer", firstQuestionId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sampleAnswer").isNotEmpty());
 
         // 5. Submit answer
         String answerPayload = objectMapper.writeValueAsString(Map.of(
@@ -121,5 +125,50 @@ class InterviewFlowIntegrationTest {
         mockMvc.perform(delete("/api/interviews/{id}", interviewId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.deleted").value(true));
+    }
+
+    @Test
+    void progressiveTechnicalAndHrGeneratesOrderedDifficultiesAndSampleAnswers() throws Exception {
+        String createPayload = objectMapper.writeValueAsString(Map.of(
+                "targetRole", "Python Developer",
+                "targetCompany", "Startup",
+                "experienceLevel", "Mid-Level",
+                "interviewType", "Technical + HR",
+                "difficulty", "Progressive",
+                "numberOfQuestions", 6,
+                "resumeText", "Python FastAPI PostgreSQL Docker"
+        ));
+
+        MvcResult createResult = mockMvc.perform(post("/api/interviews")
+                        .header("X-User-Id", "progressive-user")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createPayload))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        Map<String, Object> created = objectMapper.readValue(
+                createResult.getResponse().getContentAsString(), new TypeReference<>() {});
+        String interviewId = (String) created.get("id");
+
+        MvcResult qResult = mockMvc.perform(get("/api/interviews/{id}/questions", interviewId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.questions.length()").value(6))
+                .andReturn();
+
+        Map<String, Object> qResponse = objectMapper.readValue(
+                qResult.getResponse().getContentAsString(), new TypeReference<>() {});
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> questions = (List<Map<String, Object>>) qResponse.get("questions");
+
+        assertEquals("Easy", questions.get(0).get("difficulty"));
+        assertEquals("Hard", questions.get(5).get("difficulty"));
+        assertTrue(questions.stream().anyMatch(q -> String.valueOf(q.get("category")).contains("HR")));
+        assertTrue(questions.stream().allMatch(q -> {
+            Object sample = q.get("sampleAnswer");
+            return sample != null && !String.valueOf(sample).isBlank();
+        }));
+
+        mockMvc.perform(delete("/api/interviews/{id}", interviewId))
+                .andExpect(status().isOk());
     }
 }

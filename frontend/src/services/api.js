@@ -62,6 +62,7 @@ export const interviewAPI = {
 export const questionAPI = {
   submitAnswer: (id, data) => api.post(`/api/questions/${id}/answer`, data),
   getHint: (id) => api.get(`/api/questions/${id}/hint`),
+  getSampleAnswer: (id) => api.get(`/api/questions/${id}/sample-answer`),
 };
 
 // Dashboard APIs

@@ -20,6 +20,7 @@ public class Question {
     private String focusSource = "Core Role";
     private List<String> targetSkills = new ArrayList<>();
     private String hint;
+    private String sampleAnswer;
     private List<String> expectedPoints = new ArrayList<>();
     private Boolean answered = false;
 }

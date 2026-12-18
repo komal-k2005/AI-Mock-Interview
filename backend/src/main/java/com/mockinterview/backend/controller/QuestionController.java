@@ -31,4 +31,11 @@ public class QuestionController {
                 .<ResponseEntity<?>>map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
+
+    @GetMapping("/{id}/sample-answer")
+    public ResponseEntity<?> getSampleAnswer(@PathVariable String id) {
+        return questionService.getSampleAnswer(id)
+                .<ResponseEntity<?>>map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.notFound().build());
+    }
 }

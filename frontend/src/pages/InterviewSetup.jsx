@@ -21,9 +21,9 @@ const InterviewSetup = () => {
     targetRole: '',
     targetCompany: '',
     experienceLevel: 'Mid-Level',
-    interviewType: 'Mixed',
-    difficulty: 'Medium',
-    numberOfQuestions: 5,
+    interviewType: 'Technical + HR',
+    difficulty: 'Progressive',
+    numberOfQuestions: 6,
     resumeText: '',
     jobDescription: '',
     resumeFileName: '',
@@ -205,10 +205,11 @@ const InterviewSetup = () => {
                     onChange={handleChange}
                     className="w-full px-3 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   >
-                    <option value="Mixed">Mixed (Recommended)</option>
-                    <option value="Technical">Technical</option>
+                    <option value="Technical + HR">Technical + HR (Recommended)</option>
+                    <option value="Mixed">Mixed (Tech + System Design + HR)</option>
+                    <option value="Technical">Technical Only</option>
                     <option value="System Design">System Design</option>
-                    <option value="Behavioral">Behavioral</option>
+                    <option value="Behavioral / HR">HR / Behavioral Only</option>
                   </select>
                 </div>
               </div>
@@ -222,6 +223,7 @@ const InterviewSetup = () => {
                     onChange={handleChange}
                     className="w-full px-3 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   >
+                    <option value="Progressive">Progressive (Easy → Medium → Hard)</option>
                     <option value="Easy">Easy</option>
                     <option value="Medium">Medium</option>
                     <option value="Hard">Hard</option>

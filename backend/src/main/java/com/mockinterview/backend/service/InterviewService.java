@@ -112,8 +112,8 @@ public class InterviewService {
         for (Question question : generatedQuestions) {
             question.setId(UUID.randomUUID().toString());
             question.setInterviewId(interview.getId());
-            questionRepository.save(question);
         }
+        questionRepository.saveAll(generatedQuestions);
 
         return interview;
     }

@@ -19,11 +19,15 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 @Service
 public class InterviewAIService {
 
     private static final Logger log = LoggerFactory.getLogger(InterviewAIService.class);
+    private static final long FAILURE_COOLDOWN_MS = 60_000L;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Autowired(required = false)
@@ -31,6 +35,11 @@ public class InterviewAIService {
 
     @Value("${spring.ai.openai.api-key:your-openai-api-key}")
     private String apiKey;
+
+    @Value("${ai.timeout.seconds:10}")
+    private long aiTimeoutSeconds;
+
+    private volatile long aiCooldownUntilMs = 0L;
 
     public boolean isAIEnabled() {
         return chatClientBuilder != null
@@ -41,17 +50,38 @@ public class InterviewAIService {
                 && !apiKey.equals("your-production-openai-api-key");
     }
 
+    private boolean canCallLiveAI() {
+        return isAIEnabled() && System.currentTimeMillis() >= aiCooldownUntilMs;
+    }
+
+    private <T> T callWithTimeout(Supplier<T> task) throws Exception {
+        CompletableFuture<T> future = CompletableFuture.supplyAsync(task);
+        try {
+            return future.get(Math.max(2L, aiTimeoutSeconds), TimeUnit.SECONDS);
+        } catch (Exception e) {
+            future.cancel(true);
+            aiCooldownUntilMs = System.currentTimeMillis() + FAILURE_COOLDOWN_MS;
+            throw e;
+        }
+    }
+
     public List<Question> generateQuestions(InterviewRequest request, ResumeAnalyzerService.ProfileAnalysis analysis) {
         int count = clampCount(request.getNumberOfQuestions());
         String role = defaultIfBlank(request.getTargetRole(), "Software Engineer");
-        String type = defaultIfBlank(request.getInterviewType(), "Technical");
-        String difficulty = defaultIfBlank(request.getDifficulty(), "Medium");
+        String type = defaultIfBlank(request.getInterviewType(), "Technical + HR");
+        String difficulty = defaultIfBlank(request.getDifficulty(), "Progressive");
         String level = defaultIfBlank(request.getExperienceLevel(), "Mid-Level");
         String company = defaultIfBlank(request.getTargetCompany(), "");
 
-        if (isAIEnabled()) {
+        if (canCallLiveAI()) {
             try {
-                List<Question> aiQuestions = generateQuestionsWithAI(request, analysis, count, role, type, difficulty, level, company);
+                List<Question> aiQuestions = callWithTimeout(() -> {
+                    try {
+                        return generateQuestionsWithAI(request, analysis, count, role, type, difficulty, level, company);
+                    } catch (Exception ex) {
+                        throw new RuntimeException(ex);
+                    }
+                });
                 if (aiQuestions.size() >= count) {
                     return aiQuestions.subList(0, count);
                 }
@@ -63,7 +93,7 @@ public class InterviewAIService {
                 }
                 return aiQuestions;
             } catch (Exception e) {
-                log.warn("AI question generation failed ({}); falling back to tailored generator.", e.getMessage());
+                log.warn("AI question generation fell back to fast local generator ({})", e.getMessage());
             }
         }
 
@@ -81,30 +111,28 @@ public class InterviewAIService {
             String company
     ) throws Exception {
         ChatClient chatClient = chatClientBuilder.build();
-        String resumeSnippet = analysis.resumeSummary().isBlank() ? "Not provided" : analysis.resumeSummary();
+        String resumeSnippet = analysis.resumeSummary().isBlank() ? "None" : analysis.resumeSummary();
         String jdSnippet = request.getJobDescription() == null || request.getJobDescription().isBlank()
-                ? "Not provided"
-                : request.getJobDescription().substring(0, Math.min(1200, request.getJobDescription().length()));
+                ? "None"
+                : request.getJobDescription().substring(0, Math.min(800, request.getJobDescription().length()));
+
+        String difficultyRule = difficulty.equalsIgnoreCase("Progressive")
+                ? "order questions progressively from Easy to Medium to Hard"
+                : difficulty + " difficulty";
+        String typeRule = isTechnicalAndHrType(type)
+                ? "Technical + HR mix (~65% technical/resume/system-design and ~35% HR/behavioral)"
+                : type;
 
         String prompt = """
-                You are an expert technical interviewer. Generate %d %s-level %s interview questions (difficulty: %s) for a %s%s.
-                Candidate Resume Summary: %s
-                Matched Skills: %s
-                JD Skill Gaps to probe: %s
-                Job Description Excerpt: %s
-
+                Generate %d concise %s-level %s interview questions (%s) for a %s%s.
+                Resume: %s | Matched: %s | Gaps: %s | JD: %s
                 Return ONLY a JSON array of %d objects with keys:
-                - "questionText": string
-                - "category": string (e.g., Technical, Behavioral, System Design, Skill Gap, Resume Deep-Dive)
-                - "focusSource": string (one of: "Resume Deep-Dive", "JD Skill Gap", "Core Role", "Behavioral")
-                - "targetSkills": array of 1-3 skill strings
-                - "hint": string (1-2 sentence actionable coaching hint)
-                - "expectedPoints": array of 3-4 key concepts a strong answer should cover
+                questionText, category, difficulty ("Easy"|"Medium"|"Hard"), focusSource ("Resume Deep-Dive"|"JD Skill Gap"|"Core Role"|"HR / Behavioral"), targetSkills (array of 2 strings), hint (1 sentence), sampleAnswer (3-4 sentence strong model answer with concrete example/STAR/metrics), expectedPoints (array of 3 short strings).
                 """.formatted(
                 count,
                 level,
-                type,
-                difficulty,
+                typeRule,
+                difficultyRule,
                 role,
                 company.isBlank() ? "" : " at " + company,
                 resumeSnippet,
@@ -117,35 +145,46 @@ public class InterviewAIService {
         String raw = chatClient.prompt().user(prompt).call().content();
         String jsonArray = extractJsonBlock(raw, '[', ']');
         List<Map<String, Object>> parsed = objectMapper.readValue(jsonArray, new TypeReference<>() {});
+        List<String> plannedDiffs = buildDifficultyPlan(difficulty, count);
+
         List<Question> questions = new ArrayList<>();
-        int index = 1;
+        int index = 0;
         for (Map<String, Object> item : parsed) {
             String text = stringVal(item.get("questionText"), "");
             if (text.isBlank()) {
                 continue;
             }
+            String fallbackDiff = index < plannedDiffs.size() ? plannedDiffs.get(index) : "Medium";
             Question q = new Question();
-            q.setQuestionNumber(index++);
+            q.setQuestionNumber(index + 1);
             q.setQuestionText(text);
             q.setCategory(stringVal(item.get("category"), type));
-            q.setDifficulty(difficulty);
+            q.setDifficulty(normalizeDifficulty(stringVal(item.get("difficulty"), fallbackDiff), fallbackDiff));
             q.setFocusSource(stringVal(item.get("focusSource"), "Core Role"));
             q.setTargetSkills(stringListVal(item.get("targetSkills")));
             q.setHint(stringVal(item.get("hint"), "Structure your answer with concrete examples and tradeoffs."));
+            q.setSampleAnswer(stringVal(item.get("sampleAnswer"), buildDefaultSampleAnswer(q.getCategory(), q.getTargetSkills(), role)));
             q.setExpectedPoints(stringListVal(item.get("expectedPoints")));
             q.setAnswered(false);
             questions.add(q);
+            index++;
         }
         return questions;
     }
 
     public AnswerEvaluation evaluateAnswer(Question question, Interview interview, String answerText, int timeSpentSeconds) {
         String qText = question != null ? question.getQuestionText() : "Describe your technical experience.";
-        if (isAIEnabled()) {
+        if (canCallLiveAI()) {
             try {
-                return evaluateAnswerWithAI(qText, question, interview, answerText, timeSpentSeconds);
+                return callWithTimeout(() -> {
+                    try {
+                        return evaluateAnswerWithAI(qText, question, interview, answerText, timeSpentSeconds);
+                    } catch (Exception ex) {
+                        throw new RuntimeException(ex);
+                    }
+                });
             } catch (Exception e) {
-                log.warn("AI answer evaluation failed ({}); using deterministic evaluator.", e.getMessage());
+                log.warn("AI answer evaluation fell back to Smart Rubric ({})", e.getMessage());
             }
         }
         return evaluateAnswerLocally(question, interview, answerText, timeSpentSeconds);
@@ -168,22 +207,11 @@ public class InterviewAIService {
         String role = interview != null ? defaultIfBlank(interview.getTargetRole(), "Software Engineer") : "Software Engineer";
 
         String prompt = """
-                Evaluate this mock interview answer for a %s role.
-                Question: %s
-                Target Skills: %s
-                Expected Points: %s
-                Time Spent (seconds): %d
-                Candidate Answer: %s
-
-                Return ONLY a JSON object with keys:
-                - "score": integer 0-100
-                - "technicalScore": integer 0-100
-                - "communicationScore": integer 0-100
-                - "relevanceScore": integer 0-100
-                - "feedback": string (2-3 crisp sentences)
-                - "assessment": string (detailed strengths & concrete improvement advice)
-                - "matchedKeywords": array of strings covered well
-                - "missedKeywords": array of strings to add next time
+                Evaluate this %s interview answer.
+                Q: %s
+                Skills: %s | Expected: %s | Time: %ds
+                A: %s
+                Return ONLY a JSON object with keys: score, technicalScore, communicationScore, relevanceScore (ints 0-100), feedback, assessment, matchedKeywords (array), missedKeywords (array).
                 """.formatted(role, qText, targetSkills, expectedPoints, timeSpentSeconds, answerText);
 
         String raw = chatClient.prompt().user(prompt).call().content();
@@ -208,7 +236,6 @@ public class InterviewAIService {
         String[] words = clean.isEmpty() ? new String[0] : clean.split("\\s+");
         int wordCount = words.length;
 
-        // Depth score from length and concrete engineering/impact indicators
         int depthScore = Math.min(82, 32 + (wordCount * 45) / 85);
         List<String> impactSignals = List.of(
                 "because", "tradeoff", "latency", "throughput", "scalable", "cache", "index",
@@ -223,7 +250,6 @@ public class InterviewAIService {
         }
         int technicalScore = clampScore(depthScore + Math.min(18, signalHits * 4));
 
-        // Communication score from structure, sentence variety, and STAR cues
         int sentenceCount = Math.max(1, clean.split("[.!?]+").length);
         int commBase = wordCount >= 35 ? 65 : 42 + wordCount / 2;
         List<String> starSignals = List.of(
@@ -238,7 +264,6 @@ public class InterviewAIService {
         }
         int communicationScore = clampScore(commBase + Math.min(15, sentenceCount * 3) + Math.min(18, starHits * 4));
 
-        // Relevance score against targetSkills & expectedPoints
         List<String> targets = new ArrayList<>();
         if (question != null) {
             if (question.getTargetSkills() != null) {
@@ -333,11 +358,17 @@ public class InterviewAIService {
         int commAvg = (int) Math.round(answers.stream().mapToInt(a -> a.getCommunicationScore() == null ? 0 : a.getCommunicationScore()).average().orElse(overallAvg));
         int relAvg = (int) Math.round(answers.stream().mapToInt(a -> a.getRelevanceScore() == null ? 0 : a.getRelevanceScore()).average().orElse(overallAvg));
 
-        if (isAIEnabled()) {
+        if (canCallLiveAI()) {
             try {
-                return generateSummaryWithAI(interview, questions, answers, overallAvg, techAvg, commAvg, relAvg);
+                return callWithTimeout(() -> {
+                    try {
+                        return generateSummaryWithAI(interview, answers, overallAvg, techAvg, commAvg, relAvg);
+                    } catch (Exception ex) {
+                        throw new RuntimeException(ex);
+                    }
+                });
             } catch (Exception e) {
-                log.warn("AI summary generation failed ({}); using aggregated summary.", e.getMessage());
+                log.warn("AI summary generation fell back to aggregated summary ({})", e.getMessage());
             }
         }
 
@@ -396,7 +427,6 @@ public class InterviewAIService {
 
     private InterviewSummary generateSummaryWithAI(
             Interview interview,
-            List<Question> questions,
             List<Answer> answers,
             int overallAvg,
             int techAvg,
@@ -407,20 +437,14 @@ public class InterviewAIService {
         StringBuilder qa = new StringBuilder();
         for (Answer a : answers) {
             qa.append("Q").append(a.getQuestionNumber()).append(": ").append(a.getQuestionText())
-              .append("\nA (Score ").append(a.getScore()).append("): ").append(a.getAnswerText()).append("\n\n");
+              .append("\nA (").append(a.getScore()).append("): ").append(a.getAnswerText()).append("\n");
         }
 
         String prompt = """
                 Summarize this mock interview for %s (%s).
-                Aggregated Scores: Overall=%d, Technical=%d, Communication=%d, Relevance=%d.
-                JD Gap Skills: %s
-                Q&A Transcript:
+                Scores: Overall=%d, Tech=%d, Comm=%d, Fit=%d. Gaps: %s
                 %s
-
-                Return ONLY a JSON object with keys:
-                - "summary": string (3-4 sentences)
-                - "strengths": array of 3 concise strings
-                - "areasToImprove": array of 3 actionable strings
+                Return ONLY a JSON object with keys: summary (3 sentences), strengths (array of 3 strings), areasToImprove (array of 3 strings).
                 """.formatted(
                 defaultIfBlank(interview.getTargetRole(), "Software Engineer"),
                 defaultIfBlank(interview.getTargetCompany(), "Target Company"),
@@ -450,156 +474,327 @@ public class InterviewAIService {
             int count,
             ResumeAnalyzerService.ProfileAnalysis analysis
     ) {
-        List<Question> pool = new ArrayList<>();
         String companyNote = company.isBlank() ? "" : " at " + company;
+        List<Question> techPool = new ArrayList<>();
 
-        // 1. Resume Deep-Dive questions for matched skills
         for (String skill : analysis.matchedSkills()) {
-            pool.add(buildQuestion(
-                    "Your resume highlights " + skill + ". Walk me through the most complex production problem you solved using " + skill + " and the key architectural tradeoffs you made.",
-                    "Resume Deep-Dive",
-                    difficulty,
-                    "Resume Deep-Dive",
+            techPool.add(buildQuestion(
+                    "Your resume highlights " + skill + ". Walk me through a project where you used " + skill + " and explain one key tradeoff you made.",
+                    "Resume Deep-Dive", "Medium", "Resume Deep-Dive",
                     List.of(skill, "Tradeoffs", "Architecture"),
-                    "Pick one real project from your resume: explain scale/constraints, why you chose " + skill + ", what broke or bottlenecked, and measurable results.",
+                    "Pick one real project: explain scale/constraints, why you chose " + skill + ", bottlenecks hit, and measurable results.",
+                    "In my recent " + role + " project, I used " + skill + " to handle core workloads where reliability and latency mattered. We evaluated alternatives, chose " + skill + " for maintainability and throughput, and added caching plus automated tests. That decision reduced error rates and improved response time by ~35%.",
                     List.of(skill, "Tradeoffs", "Metrics", "Architecture")
             ));
         }
 
-        // 2. JD Skill-Gap questions for skills in JD missing from resume
         for (String gap : analysis.gapSkills()) {
-            pool.add(buildQuestion(
-                    "This " + role + " role" + companyNote + " emphasizes " + gap + ", which isn't prominently detailed on your resume. How does your current experience transfer to " + gap + ", and how would you design a reliable solution with it in your first 30 days?",
-                    "Skill Gap",
-                    difficulty,
-                    "JD Skill Gap",
+            techPool.add(buildQuestion(
+                    "This " + role + " role" + companyNote + " emphasizes " + gap + ", which isn't detailed on your resume. How does your current experience transfer to " + gap + ", and how would you ship safely with it in your first 30 days?",
+                    "Skill Gap", "Hard", "JD Skill Gap",
                     List.of(gap, "Ramp-up Strategy", "Reliability"),
-                    "Acknowledge the gap honestly, map an analogous technology you already know, and outline concrete testing/observability guardrails.",
+                    "Acknowledge the gap, map an analogous tool you know well, and outline testing and observability guardrails.",
+                    "While I haven't used " + gap + " extensively in production yet, I've solved similar problems with adjacent tools in my stack. In my first 30 days, I would pair on an existing service, implement a small isolated feature behind integration tests and metrics, and review tradeoffs with the team before scaling usage.",
                     List.of(gap, "Transferable Experience", "Testing", "Observability")
             ));
         }
 
-        // 3. Role & Type-specific core questions
-        if (type.equalsIgnoreCase("Behavioral")) {
-            pool.addAll(behavioralPool(role, companyNote, level, difficulty));
-        } else if (type.equalsIgnoreCase("System Design")) {
-            pool.addAll(systemDesignPool(role, companyNote, level, difficulty));
-        } else if (type.equalsIgnoreCase("Mixed")) {
-            pool.addAll(technicalPool(role, companyNote, level, difficulty));
-            pool.addAll(behavioralPool(role, companyNote, level, difficulty));
-            pool.addAll(systemDesignPool(role, companyNote, level, difficulty));
-        } else {
-            pool.addAll(technicalPool(role, companyNote, level, difficulty));
-            pool.addAll(systemDesignPool(role, companyNote, level, difficulty));
-        }
+        techPool.addAll(roleSpecificPool(role, companyNote, level));
+        techPool.addAll(systemDesignPool(role, companyNote));
+        List<Question> hrPool = behavioralPool(role, companyNote, level);
+
+        List<String> difficultyPlan = buildDifficultyPlan(difficulty, count);
+        boolean hrOnly = type.equalsIgnoreCase("Behavioral") || type.equalsIgnoreCase("HR") || type.equalsIgnoreCase("Behavioral / HR");
+        boolean techOnly = type.equalsIgnoreCase("Technical") || type.equalsIgnoreCase("System Design");
+        boolean techAndHr = isTechnicalAndHrType(type);
 
         List<Question> selected = new ArrayList<>();
+        Set<String> usedTexts = new LinkedHashSet<>();
+
         for (int i = 0; i < count; i++) {
-            Question template = pool.get(i % pool.size());
+            String targetDiff = difficultyPlan.get(i);
+            boolean pickHr = hrOnly || (techAndHr && shouldPickHrSlot(i, count));
+            List<Question> candidatePool;
+            if (pickHr) {
+                candidatePool = hrPool;
+            } else if (type.equalsIgnoreCase("System Design")) {
+                List<Question> sd = systemDesignPool(role, companyNote);
+                candidatePool = sd;
+            } else if (techOnly) {
+                candidatePool = techPool;
+            } else {
+                candidatePool = techPool;
+            }
+
+            Question chosen = pickBestMatch(candidatePool, targetDiff, usedTexts);
+            usedTexts.add(chosen.getQuestionText());
+
             Question copy = new Question();
             copy.setQuestionNumber(i + 1);
-            copy.setQuestionText(template.getQuestionText());
-            copy.setCategory(template.getCategory());
-            copy.setDifficulty(difficulty);
-            copy.setFocusSource(template.getFocusSource());
-            copy.setTargetSkills(new ArrayList<>(template.getTargetSkills()));
-            copy.setHint(template.getHint());
-            copy.setExpectedPoints(new ArrayList<>(template.getExpectedPoints()));
+            copy.setQuestionText(chosen.getQuestionText());
+            copy.setCategory(chosen.getCategory());
+            copy.setDifficulty(difficulty.equalsIgnoreCase("Progressive") ? targetDiff : chosen.getDifficulty());
+            copy.setFocusSource(chosen.getFocusSource());
+            copy.setTargetSkills(new ArrayList<>(chosen.getTargetSkills()));
+            copy.setHint(chosen.getHint());
+            copy.setSampleAnswer(chosen.getSampleAnswer());
+            copy.setExpectedPoints(new ArrayList<>(chosen.getExpectedPoints()));
             copy.setAnswered(false);
             selected.add(copy);
         }
+
         return selected;
     }
 
-    private List<Question> technicalPool(String role, String companyNote, String level, String difficulty) {
+    private boolean isTechnicalAndHrType(String type) {
+        if (type == null) {
+            return true;
+        }
+        String t = type.toLowerCase(Locale.ROOT);
+        return t.contains("technical + hr") || t.contains("mixed");
+    }
+
+    private boolean shouldPickHrSlot(int index, int totalCount) {
+        if (totalCount == 2) {
+            return index == 1;
+        }
+        // Roughly 1 in every 3 questions is an HR/Behavioral round prompt
+        return (index % 3) == 2;
+    }
+
+    private List<String> buildDifficultyPlan(String difficulty, int count) {
+        List<String> plan = new ArrayList<>();
+        if (!"Progressive".equalsIgnoreCase(difficulty)) {
+            String fixed = normalizeDifficulty(difficulty, "Medium");
+            for (int i = 0; i < count; i++) {
+                plan.add(fixed);
+            }
+            return plan;
+        }
+        if (count == 1) {
+            plan.add("Medium");
+            return plan;
+        }
+        if (count == 2) {
+            plan.add("Easy");
+            plan.add("Hard");
+            return plan;
+        }
+        int easyEnd = Math.max(1, (int) Math.round(count * 0.34));
+        int mediumEnd = Math.max(easyEnd + 1, (int) Math.round(count * 0.68));
+        for (int i = 0; i < count; i++) {
+            if (i < easyEnd) {
+                plan.add("Easy");
+            } else if (i < mediumEnd) {
+                plan.add("Medium");
+            } else {
+                plan.add("Hard");
+            }
+        }
+        return plan;
+    }
+
+    private Question pickBestMatch(List<Question> pool, String targetDiff, Set<String> usedTexts) {
+        // 1. Unused question matching target difficulty
+        for (Question q : pool) {
+            if (!usedTexts.contains(q.getQuestionText()) && targetDiff.equalsIgnoreCase(q.getDifficulty())) {
+                return q;
+            }
+        }
+        // 2. Any unused question
+        for (Question q : pool) {
+            if (!usedTexts.contains(q.getQuestionText())) {
+                return q;
+            }
+        }
+        // 3. Matching difficulty even if pool wrapped
+        for (Question q : pool) {
+            if (targetDiff.equalsIgnoreCase(q.getDifficulty())) {
+                return q;
+            }
+        }
+        return pool.get(0);
+    }
+
+    private List<Question> roleSpecificPool(String role, String companyNote, String level) {
+        String r = role.toLowerCase(Locale.ROOT);
+        if (r.contains("python") || r.contains("django") || r.contains("fastapi") || r.contains("flask")) {
+            return List.of(
+                    buildQuestion(
+                            "Explain the difference between a Python list, tuple, and set, and when you choose each in backend code.",
+                            "Technical", "Easy", "Core Role",
+                            List.of("Python", "Data Structures", "Complexity"),
+                            "Compare mutability, ordering, and O(1) vs O(n) lookup performance.",
+                            "Lists are mutable ordered sequences suited for dynamic collections, tuples are immutable sequences ideal for fixed records or dict keys, and sets use hashing for O(1) average membership checks and deduplication. In APIs, I use sets for fast permission or ID lookups rather than O(n) list scans.",
+                            List.of("mutability", "O(1)", "hashing", "deduplication")),
+                    buildQuestion(
+                            "What are Python decorators and context managers (`with`), and where have you used them in production?",
+                            "Technical", "Easy", "Core Role",
+                            List.of("Python", "Decorators", "Context Managers"),
+                            "Explain `functools.wraps`, `__enter__`/`__exit__`, and deterministic resource cleanup.",
+                            "Decorators wrap functions to add cross-cutting behavior like timing, auth checks, or retries while preserving metadata with functools.wraps. Context managers guarantee deterministic setup and teardown via __enter__ and __exit__, which I use for database sessions, file handles, and distributed locks.",
+                            List.of("functools.wraps", "__enter__", "cleanup", "retries")),
+                    buildQuestion(
+                            "How does the Python GIL affect CPU-bound vs I/O-bound workloads, and when do you choose asyncio, threading, or multiprocessing" + companyNote + "?",
+                            "Technical", "Medium", "Core Role",
+                            List.of("Python", "GIL", "Concurrency"),
+                            "Explain how the Global Interpreter Lock serializes Python bytecode execution and how I/O waits release it.",
+                            "The GIL allows only one thread to execute Python bytecode at a time, so threads don't speed up CPU-heavy loops. For high-concurrency I/O like HTTP or DB calls I use asyncio or threads because the GIL is released while waiting, whereas for CPU-bound tasks I use multiprocessing or worker queues.",
+                            List.of("GIL", "asyncio", "multiprocessing", "I/O-bound")),
+                    buildQuestion(
+                            "In a Python API (FastAPI or Django)" + companyNote + ", how do you prevent SQL N+1 queries and validate request payloads safely?",
+                            "Technical", "Medium", "Core Role",
+                            List.of("FastAPI", "ORM", "SQL"),
+                            "Cover `select_related`/`prefetch_related` or SQLAlchemy `joinedload`, Pydantic schemas, and connection pooling.",
+                            "I prevent N+1 queries by logging query counts in tests and using eager loading like select_related/prefetch_related in Django or joinedload in SQLAlchemy. At the API boundary, I enforce strict Pydantic schemas for type validation and return clear 422 errors before hitting the database.",
+                            List.of("N+1", "Pydantic", "eager loading", "pooling")),
+                    buildQuestion(
+                            "Compare Python generators and iterators with list comprehensions for large data pipelines. How do you keep memory bounded?",
+                            "Technical", "Medium", "Core Role",
+                            List.of("Python", "Generators", "Memory"),
+                            "Discuss lazy evaluation with `yield` and streaming chunks instead of loading full payloads.",
+                            "List comprehensions allocate the entire result in memory at once, which can OOM on large datasets. Generators evaluate lazily with yield, keeping memory O(1) per item. In ETL jobs, I stream database cursors or files in batches using generators.",
+                            List.of("yield", "lazy evaluation", "memory", "streaming")),
+                    buildQuestion(
+                            "How do you profile and fix a sudden p99 latency spike or memory leak in a production Python service at the " + level + " level?",
+                            "Technical", "Hard", "Core Role",
+                            List.of("Profiling", "Latency", "Memory"),
+                            "Cover py-spy/cProfile, tracemalloc, DB indexing, Redis caching, and Celery/async offloading.",
+                            "First I inspect APM traces and logs to isolate whether latency is in DB queries, external APIs, or Python CPU time. I capture a flamegraph with py-spy and check allocations with tracemalloc, then mitigate via missing DB indexes, Redis caching with TTL, or moving heavy work to background Celery workers.",
+                            List.of("py-spy", "tracemalloc", "caching", "async"))
+            );
+        }
+        if (r.contains("react") || r.contains("front") || r.contains("ui") || r.contains("typescript")) {
+            return List.of(
+                    buildQuestion(
+                            "Explain how React state, props, and `useEffect` dependencies work, and common pitfalls that cause infinite loops.",
+                            "Technical", "Easy", "Core Role",
+                            List.of("React", "Hooks", "State"),
+                            "Contrast props vs local state and explain object/function identity in dependency arrays.",
+                            "Props pass read-only data down from parents, while state manages mutable component data. useEffect runs after render whenever any dependency changes by reference, so creating new objects or updating unconditionally inside an effect causes infinite re-renders.",
+                            List.of("props", "state", "dependencies", "re-renders")),
+                    buildQuestion(
+                            "How do you diagnose and prevent unnecessary re-renders in a complex React dashboard" + companyNote + "?",
+                            "Technical", "Medium", "Core Role",
+                            List.of("React", "Performance", "State"),
+                            "Cover React DevTools Profiler, state colocation, memoization tradeoffs, and list virtualization.",
+                            "I profile renders with React DevTools Profiler to find which state updates cascade down the tree. Usually colocating state closer to leaf components fixes most wasted renders, and for large tables or heavy charts I add virtualization and targeted React.memo/useMemo.",
+                            List.of("Profiler", "memo", "state colocation", "virtualization")),
+                    buildQuestion(
+                            "How do you design TypeScript types, API error handling, and loading states cleanly across a frontend app?",
+                            "Technical", "Medium", "Core Role",
+                            List.of("TypeScript", "API", "UX"),
+                            "Discuss discriminated unions, AbortController cancellation, error boundaries, and retry UX.",
+                            "I model async states as discriminated unions (loading, error, success) so impossible UI states are caught at compile time. For network calls, I use AbortController to cancel stale requests on navigation and wrap routes in React Error Boundaries for graceful recovery.",
+                            List.of("unions", "error boundary", "cancellation", "validation")),
+                    buildQuestion(
+                            "How would you optimize Core Web Vitals (LCP, INP, CLS) and bundle size for a data-heavy React SPA?",
+                            "Technical", "Hard", "Core Role",
+                            List.of("Web Vitals", "Bundle", "Caching"),
+                            "Cover route-based code splitting, lazy loading, prefetching, layout reservation, and main-thread scheduling.",
+                            "To improve LCP and INP, I split routes with React.lazy, inline critical CSS, preload hero assets, and defer non-critical scripts. I reserve explicit image/skeleton dimensions to keep CLS near zero and offload heavy data transforms from the main thread.",
+                            List.of("code splitting", "lazy", "LCP", "INP"))
+            );
+        }
+        return technicalPool(role, companyNote, level);
+    }
+
+    private List<Question> technicalPool(String role, String companyNote, String level) {
         return List.of(
                 buildQuestion(
-                        "For a " + level + " " + role + companyNote + ", how do you diagnose and resolve a sudden p99 latency spike in production without causing cascading failures?",
-                        "Technical", difficulty, "Core Role",
-                        List.of("Latency", "Observability", "Caching"),
-                        "Walk through triage (metrics/logs/traces), isolating DB vs network vs GC/CPU bottlenecks, mitigation (circuit breakers/rate limits), and postmortem.",
-                        List.of("Metrics", "Database Index", "Circuit Breaker", "Root Cause")
-                ),
+                        "Walk through a core technical project on your resume for this " + role + " role. What stack did you choose and why?",
+                        "Technical", "Easy", "Core Role",
+                        List.of("Architecture", "Stack", "Impact"),
+                        "State the user problem, your stack choices, one tradeoff, and a measurable outcome.",
+                        "In my main project, I built a REST API service handling user workflows and analytics. I chose a strongly typed backend with relational storage for transactional consistency and Redis for hot reads, which cut average latency by 35%.",
+                        List.of("Problem", "Stack", "Tradeoff", "Outcome")),
                 buildQuestion(
-                        "How do you design API contracts, versioning, and backward-compatible schema migrations when multiple teams ship independently?",
-                        "Technical", difficulty, "Core Role",
+                        "How do you structure automated testing (unit, integration, end-to-end) to balance fast CI feedback with confidence?",
+                        "Technical", "Easy", "Core Role",
+                        List.of("Unit Testing", "CI/CD", "Quality"),
+                        "Explain the testing pyramid, mocking boundaries vs real integration tests, and flaky-test prevention.",
+                        "I keep fast unit tests for business rules, MockMvc/API integration tests for controller-to-DB contracts, and a lean E2E suite for critical user flows. That keeps CI feedback under a few minutes while catching serialization and regression bugs early.",
+                        List.of("Unit Tests", "Integration Tests", "Mocking", "CI/CD")),
+                buildQuestion(
+                        "How do you design API contracts, versioning, and backward-compatible schema migrations when teams ship independently?",
+                        "Technical", "Medium", "Core Role",
                         List.of("REST API", "Backward Compatibility", "Migrations"),
                         "Discuss additive changes, expand-and-contract DB migrations, idempotency keys, and contract testing.",
-                        List.of("Versioning", "Expand-Contract", "Idempotency", "Testing")
-                ),
+                        "I prefer additive API changes and expand-and-contract database migrations: add the new column, dual-write, backfill, switch reads, and only then drop the old column. For write endpoints, idempotency keys prevent duplicate side effects during retries.",
+                        List.of("Versioning", "Expand-Contract", "Idempotency", "Testing")),
                 buildQuestion(
-                        "Describe how you structure automated testing (unit, integration, end-to-end) to balance fast CI feedback with high production confidence.",
-                        "Technical", difficulty, "Core Role",
-                        List.of("Unit Testing", "CI/CD", "Quality"),
-                        "Explain the testing pyramid, mocking boundaries vs real containers, and flaky-test prevention.",
-                        List.of("Unit Tests", "Integration Tests", "Mocking", "CI/CD")
-                ),
+                        "How do you evaluate security risks (authentication, authorization, input validation, secrets) before shipping a feature?",
+                        "Technical", "Medium", "Core Role",
+                        List.of("Security", "OAuth", "Validation"),
+                        "Cover least privilege, token verification, ownership checks, and secret management.",
+                        "Before shipping, I verify server-side authentication and per-resource ownership checks, validate and sanitize all inputs, parameterize queries, and keep API keys out of git via environment variables.",
+                        List.of("Authentication", "Authorization", "Validation", "Least Privilege")),
+                buildQuestion(
+                        "For a " + level + " " + role + companyNote + ", how do you diagnose and resolve a sudden p99 latency spike in production without causing cascading failures?",
+                        "Technical", "Hard", "Core Role",
+                        List.of("Latency", "Observability", "Caching"),
+                        "Walk through triage (metrics/logs/traces), isolating DB vs network bottlenecks, mitigation (circuit breakers/rate limits), and postmortem.",
+                        "I start with dashboards and distributed traces to pinpoint whether the spike is in DB locks, downstream calls, or CPU saturation. Immediate mitigation uses timeouts, circuit breakers, or shedding non-critical traffic, followed by indexing/caching fixes and a blameless postmortem.",
+                        List.of("Metrics", "Database Index", "Circuit Breaker", "Root Cause")),
                 buildQuestion(
                         "Tell me about a subtle concurrency, race condition, or state-management bug you caught and how you prevented regressions.",
-                        "Technical", difficulty, "Core Role",
+                        "Technical", "Hard", "Core Role",
                         List.of("Concurrency", "Debugging", "State Management"),
-                        "Highlight reproduction steps, locking/atomic or immutable state fixes, and regression tests.",
-                        List.of("Race Condition", "Atomicity", "Reproduce", "Regression Test")
-                ),
-                buildQuestion(
-                        "How do you evaluate security risks (authentication, authorization, input validation, secrets handling) before shipping a new feature?",
-                        "Technical", difficulty, "Core Role",
-                        List.of("Security", "OAuth", "Validation"),
-                        "Cover least privilege, token verification, OWASP Top 10 checks, and secret rotation.",
-                        List.of("Authentication", "Authorization", "Validation", "Least Privilege")
-                )
+                        "Highlight reproduction steps, atomic/locking or optimistic concurrency fixes, and regression tests.",
+                        "We had a race condition where concurrent requests read and overwrote the same balance. I reproduced it with parallel test threads, fixed it using atomic conditional updates/optimistic locking, and added a concurrency test to CI.",
+                        List.of("Race Condition", "Atomicity", "Reproduce", "Regression Test"))
         );
     }
 
-    private List<Question> behavioralPool(String role, String companyNote, String level, String difficulty) {
+    private List<Question> behavioralPool(String role, String companyNote, String level) {
         return List.of(
                 buildQuestion(
-                        "Tell me about a time you disagreed with a teammate or stakeholder on a technical direction for a " + role + " project. How did you resolve it?",
-                        "Behavioral", difficulty, "Behavioral",
-                        List.of("Collaboration", "STAR", "Decision Making"),
-                        "Use STAR: focus on data, listening to the other perspective, prototype/RFC alignment, and the measurable outcome.",
-                        List.of("Situation", "Action", "Data-driven", "Result")
-                ),
+                        "[HR] Tell me about yourself and why you are excited about this " + role + " opportunity" + companyNote + ".",
+                        "HR / Behavioral", "Easy", "HR / Behavioral",
+                        List.of("Role Fit", "Communication", "Motivation"),
+                        "Use Present -> Past -> Future in 45 seconds: current skills, one resume highlight, and why this role fits.",
+                        "I'm a software engineer focused on building reliable web backends and clean user experiences. Recently I shipped APIs and automated test pipelines that cut response times by 35%. I'm excited about this role because I thrive in fast-moving teams where I can own features end-to-end.",
+                        List.of("Present", "Highlight", "Motivation", "Role Fit")),
                 buildQuestion(
-                        "Describe a high-stakes deadline or production incident" + companyNote + " where requirements changed mid-flight. How did you reprioritize?",
-                        "Behavioral", difficulty, "Behavioral",
+                        "[HR] Describe a time you received constructive criticism or disagreed with a teammate on a " + role + " decision. How did you handle it?",
+                        "HR / Behavioral", "Medium", "HR / Behavioral",
+                        List.of("Collaboration", "STAR", "Feedback"),
+                        "Use STAR: focus on data, listening to the other perspective, prototype alignment, and the measurable outcome.",
+                        "Situation: A teammate and I disagreed on whether to add caching or rewrite a slow SQL query. Task: Choose the safest fix before release. Action: I benchmarked both approaches and shared query plans in a quick review. Result: We indexed the query first, cut latency by 60%, and avoided premature cache invalidation complexity.",
+                        List.of("Situation", "Action", "Data-driven", "Result")),
+                buildQuestion(
+                        "[HR] Describe a tight deadline or shifting requirements" + companyNote + ". How did you prioritize and communicate tradeoffs?",
+                        "HR / Behavioral", "Medium", "HR / Behavioral",
                         List.of("Prioritization", "Ownership", "Communication"),
-                        "Explain how you scoped MVP vs deferrals, communicated tradeoffs early to stakeholders, and protected quality.",
-                        List.of("Scope", "Stakeholders", "Tradeoffs", "Outcome")
-                ),
+                        "Explain how you scoped MVP vs deferrals, communicated tradeoffs early, and protected quality.",
+                        "When requirements changed three days before a release, I listed must-have user flows vs nice-to-haves, aligned with stakeholders on a phased launch, and kept automated tests green on the core path. We shipped on time with zero critical bugs and delivered phase two the following sprint.",
+                        List.of("Scope", "Stakeholders", "Tradeoffs", "Outcome")),
                 buildQuestion(
-                        "Tell me about a mistake or failed launch you owned at the " + level + " level. What changed in your team's process afterward?",
-                        "Behavioral", difficulty, "Behavioral",
+                        "[HR] Tell me about a production mistake, missed target, or failed launch you owned at the " + level + " level. What changed afterward?",
+                        "HR / Behavioral", "Hard", "HR / Behavioral",
                         List.of("Ownership", "Postmortem", "Growth"),
-                        "Avoid blaming others—emphasize fast mitigation, blameless postmortem actions, and lasting engineering guardrails.",
-                        List.of("Ownership", "Root Cause", "Process Improvement", "Result")
-                ),
-                buildQuestion(
-                        "How have you mentored teammates or raised engineering standards across your team?",
-                        "Behavioral", difficulty, "Behavioral",
-                        List.of("Mentoring", "Leadership", "Code Review"),
-                        "Give a concrete example of code reviews, design docs, pairing, or onboarding improvements.",
-                        List.of("Mentoring", "Feedback", "Documentation", "Impact")
-                )
+                        "Take ownership without blaming others—emphasize fast mitigation, blameless postmortem, and lasting guardrails.",
+                        "During a schema deploy, an unindexed filter caused high DB CPU. I immediately rolled back the traffic change to restore service within 10 minutes, ran a blameless postmortem, and added migration review plus staging load checks to our CI pipeline so it never recurred.",
+                        List.of("Ownership", "Root Cause", "Process Improvement", "Result"))
         );
     }
 
-    private List<Question> systemDesignPool(String role, String companyNote, String level, String difficulty) {
+    private List<Question> systemDesignPool(String role, String companyNote) {
         return List.of(
                 buildQuestion(
-                        "Design a scalable interview analytics & real-time feedback pipeline for a " + role + " platform" + companyNote + " handling 10x traffic spikes.",
-                        "System Design", difficulty, "Core Role",
+                        "Design a scalable analytics & real-time feedback pipeline for a " + role + " platform" + companyNote + " handling 10x traffic spikes.",
+                        "System Design", "Hard", "Core Role",
                         List.of("System Design", "Caching", "Queueing"),
-                        "Start with requirements & scale estimates, then cover API gateway, async queues, caching, DB partitioning, and graceful degradation.",
-                        List.of("Throughput", "Queue", "Cache", "Partitioning")
-                ),
+                        "Cover requirements, scale estimates, API gateway, async queues, caching, DB partitioning, and degradation.",
+                        "I would separate synchronous submission from heavy aggregation using an API gateway and an async message queue (Kafka/SQS). Workers persist raw events to partitioned storage, update cached aggregates in Redis, and serve dashboards in <50ms even during traffic spikes.",
+                        List.of("Throughput", "Queue", "Cache", "Partitioning")),
                 buildQuestion(
-                        "How would you design rate limiting, idempotency, and graceful AI fallback when an upstream LLM API degrades or times out?",
-                        "System Design", difficulty, "Core Role",
+                        "How would you design rate limiting, timeouts, and graceful AI fallback when an upstream LLM API degrades or runs out of quota?",
+                        "System Design", "Hard", "Core Role",
                         List.of("Distributed Systems", "Resilience", "Fallback"),
-                        "Discuss token-bucket rate limiting, timeouts with jittered retries, circuit breakers, and deterministic fallback responses.",
-                        List.of("Rate Limiting", "Circuit Breaker", "Timeout", "Fallback")
-                )
+                        "Discuss token-bucket rate limiting, bounded timeouts, circuit breakers, and deterministic fallback responses.",
+                        "I would place a token-bucket rate limiter per user, enforce strict 8–10s timeouts with no blind retries on 429 quota errors, and trip a circuit breaker with a cooldown window that routes to a fast deterministic local rubric so users never experience hangs.",
+                        List.of("Rate Limiting", "Circuit Breaker", "Timeout", "Fallback"))
         );
     }
 
@@ -610,6 +805,7 @@ public class InterviewAIService {
             String focusSource,
             List<String> targetSkills,
             String hint,
+            String sampleAnswer,
             List<String> expectedPoints
     ) {
         Question q = new Question();
@@ -619,8 +815,28 @@ public class InterviewAIService {
         q.setFocusSource(focusSource);
         q.setTargetSkills(targetSkills);
         q.setHint(hint);
+        q.setSampleAnswer(sampleAnswer);
         q.setExpectedPoints(expectedPoints);
         return q;
+    }
+
+    private String buildDefaultSampleAnswer(String category, List<String> targetSkills, String role) {
+        String skills = (targetSkills == null || targetSkills.isEmpty()) ? role : String.join(", ", targetSkills);
+        if (category != null && category.toLowerCase(Locale.ROOT).contains("hr")) {
+            return "Use STAR: briefly set the Situation and your Task, explain the specific Actions you took around " + skills + ", and finish with a measurable Result and lesson learned.";
+        }
+        return "Start with a direct technical summary of " + skills + ", explain a concrete tradeoff from a real project, and quantify the reliability or latency impact.";
+    }
+
+    private String normalizeDifficulty(String raw, String fallback) {
+        if (raw == null || raw.isBlank()) {
+            return fallback;
+        }
+        String lower = raw.trim().toLowerCase(Locale.ROOT);
+        if (lower.startsWith("easy")) return "Easy";
+        if (lower.startsWith("hard")) return "Hard";
+        if (lower.startsWith("med")) return "Medium";
+        return fallback;
     }
 
     private String extractJsonBlock(String raw, char open, char close) {

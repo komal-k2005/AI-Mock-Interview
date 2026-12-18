@@ -2,11 +2,19 @@ const SOURCE_BADGES = {
   'Resume Deep-Dive': 'bg-emerald-100 text-emerald-800',
   'JD Skill Gap': 'bg-amber-100 text-amber-800',
   Behavioral: 'bg-sky-100 text-sky-800',
+  'HR / Behavioral': 'bg-sky-100 text-sky-800',
   'Core Role': 'bg-indigo-100 text-indigo-800',
+};
+
+const DIFFICULTY_BADGES = {
+  Easy: 'bg-emerald-100 text-emerald-800',
+  Medium: 'bg-amber-100 text-amber-800',
+  Hard: 'bg-rose-100 text-rose-800',
 };
 
 const QuestionCard = ({ question, questionNumber, totalQuestions, aiEnabled }) => {
   const sourceStyle = SOURCE_BADGES[question.focusSource] || SOURCE_BADGES['Core Role'];
+  const difficultyStyle = DIFFICULTY_BADGES[question.difficulty] || 'bg-indigo-100 text-indigo-800';
 
   return (
     <div className="bg-white rounded-xl shadow-lg p-6 mb-6 transition-all duration-300 border border-gray-100 animate-fade-in">
@@ -32,7 +40,7 @@ const QuestionCard = ({ question, questionNumber, totalQuestions, aiEnabled }) =
               {question.category}
             </span>
           )}
-          <span className="bg-gradient-to-r from-indigo-100 to-purple-100 text-indigo-800 text-xs px-3 py-1 rounded-full font-semibold">
+          <span className={`text-xs px-3 py-1 rounded-full font-semibold ${difficultyStyle}`}>
             {question.difficulty}
           </span>
         </div>
