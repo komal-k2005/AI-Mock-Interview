@@ -1,703 +1,236 @@
-# 🤖 AI Mock Interview Platform
-
 <div align="center">
 
-![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)
-![Java](https://img.shields.io/badge/Java-17-orange.svg)
-![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3.0-green.svg)
-![React](https://img.shields.io/badge/React-18-blue.svg)
-![License](https://img.shields.io/badge/license-MIT-green.svg)
+# 🤖 AI Mock Interview Platform
 
-**A full-stack AI-powered interview practice platform with intelligent feedback and performance analysis**
+**Full-stack AI interview simulator with Resume & Job Description tailoring, Progressive Technical + HR rounds, multi-dimension answer evaluation, and Cloud Firestore persistence.**
 
-[Features](#-features) • [Demo](#-demo) • [Installation](#-installation) • [API Documentation](#-api-documentation) • [Deployment](#-deployment) • [Contributing](#-contributing)
+![Java](https://img.shields.io/badge/Java-17-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white)
+![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3.0-6DB33F?style=for-the-badge&logo=springboot&logoColor=white)
+![Spring AI](https://img.shields.io/badge/Spring%20AI-1.0.0--M1-6DB33F?style=for-the-badge&logo=spring&logoColor=white)
+![React](https://img.shields.io/badge/React-19-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)
+![Vite](https://img.shields.io/badge/Vite-8-646CFF?style=for-the-badge&logo=vite&logoColor=white)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-3.4-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)
+![Firebase](https://img.shields.io/badge/Firebase-Auth_%26_Firestore-FFCA28?style=for-the-badge&logo=firebase&logoColor=black)
+![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?style=for-the-badge&logo=docker&logoColor=white)
+
+[Features](#-key-features) • [Architecture](#️-architecture) • [Quick Start](#-quick-start) • [Free AI & Firebase Setup](#-free-ai--firebase-setup) • [API Reference](#-api-reference) • [Free Deployment](#-free-cloud-deployment)
 
 </div>
 
 ---
 
-## 📋 Table of Contents
+## 🌟 Why This Platform Stands Out
 
-- [🌟 Overview](#-overview)
-- [✨ Features](#-features)
-- [🏗️ Architecture](#️-architecture)
-- [🛠️ Tech Stack](#️-tech-stack)
-- [📦 Installation](#-installation)
-- [⚙️ Configuration](#️-configuration)
-- [🚀 Usage](#-usage)
-- [📚 API Documentation](#-api-documentation)
-- [🎨 UI/UX Features](#-uiux-features)
-- [🔒 Security](#-security)
-- [🌐 Deployment](#-deployment)
-- [🧪 Testing](#-testing)
-- [📊 Performance](#-performance)
-- [🤝 Contributing](#-contributing)
-- [📝 License](#-license)
-- [🙏 Acknowledgments](#-acknowledgments)
+Most mock interview apps only serve generic static questions. **AI Mock Interview** tailors every session to **your resume, your target job description, and your experience level**—combining **Technical + HR rounds**, **Easy → Medium → Hard progression**, **coaching hints**, **sample ideal answers**, and **4-dimension scoring**, while running out-of-the-box locally even without paid API keys.
 
 ---
 
-## 🌟 Overview
+## ✨ Key Features
 
-The **AI Mock Interview Platform** is a comprehensive full-stack application designed to help job seekers practice interviews with AI powered question generation, answer evaluation, and personalized feedback. Built with modern technologies and featuring a beautiful, animated UI, this platform provides a realistic interview experience with intelligent analysis.
+### 📄 Resume & Job Description Tailoring Studio
+- **PDF / TXT / MD Resume Parsing**: Extracts resume text server-side via Apache PDFBox (`POST /api/interviews/parse-resume`) or accepts pasted text.
+- **Resume–JD Fit Analyzer**: Computes a **Match Score (0–100%)**, extracts **Matched Skills**, surfaces **JD Skill Gaps**, and highlights recommended focus areas before you start.
+- **1-Click Sample Profile**: Test tailoring immediately with a built-in sample Resume & Job Description.
 
-### 🎯 Key Benefits
+### 🎯 Smart Interview Rounds & Progressive Difficulty
+- **Round Modes**: `Technical + HR`, `Mixed (Tech + System Design + HR)`, `Technical Only`, `System Design`, and `HR / Behavioral Only`.
+- **Progressive Difficulty (`Easy → Medium → Hard`)**: Automatically sequences prompts from foundational concepts to architectural depth and ownership scenarios.
+- **Role-Aware & Tailored Prompts**: Probes both **Resume Deep-Dives** (real project tradeoffs) and **JD Skill Gaps**, with dedicated pools for Python, React/TypeScript, Core Engineering, System Design, and HR/STAR.
 
-- **AI-Powered Questions**: Generate relevant interview questions based on your target role
-- **Intelligent Feedback**: Get detailed analysis of your answers with improvement suggestions
-- **Realistic Experience**: Practice with technical, behavioral, or mixed interview types
-- **Performance Tracking**: Monitor your progress with detailed statistics and scores
-- **Modern UI**: Beautiful, animated interface with smooth transitions
-- **Secure Authentication**: Firebase-based authentication with email verification
+### 💬 Live Interview Room & Coaching Tools
+- **Question Stepper & Live Timers**: Jump between questions, track answered progress, monitor per-question elapsed time, and view live word counts.
+- **Tailored Coaching Hints**: On-demand hints (`GET /api/questions/{id}/hint`) with expected talking points.
+- **Sample Ideal Answer Guide**: Toggle a concrete model answer (`GET /api/questions/{id}/sample-answer`) structured with **STAR** (HR) or **4-Step Technical + Metrics** (Technical).
+- **4-Dimension Answer Evaluation**: Grades every response on **Overall Score**, **Technical Depth (40%)**, **Communication (30%)**, and **Resume/JD Relevance (30%)**, highlighting matched and missed keywords.
 
----
+### 📊 Analytics Dashboard & Exportable Reports
+- **Real User Analytics**: Tracks total/completed interviews, average & personal-best scores, score progression bars, top verified skills, and recurring JD skill gaps.
+- **Question-by-Question Review**: Inspect every question, your response, AI feedback, and collapsible sample ideal answers.
+- **Export Anywhere**: Print/Save as **PDF** (`window.print()`) or download a structured **Markdown (`.md`)** report.
 
-## ✨ Features
-
-### 🔐 Authentication
-- [x] Email/Password registration with verification
-- [x] Google Sign-In integration
-- [x] Email verification for new users
-- [x] Password reset functionality
-- [x] Secure session management
-- [x] Firebase authentication with backend validation
-
-### 📊 Dashboard
-- [x] Interview statistics overview
-- [x] Recent interviews history
-- [x] Performance metrics tracking
-- [x] AI status indicators
-- [x] Quick navigation to features
-
-### 🎯 Interview Setup
-- [x] Target role customization
-- [x] Interview type selection (Technical, Behavioral, Mixed)
-- [x] Difficulty levels (Easy, Medium, Hard)
-- [x] Adjustable question count (1-50)
-- [x] AI-powered question generation
-- [x] Fallback to high-quality placeholder questions
-
-### 💬 Interview Process
-- [x] Real-time question answering
-- [x] Progress tracking
-- [x] Hint system
-- [x] AI-powered answer evaluation
-- [x] Immediate feedback
-- [x] Smooth navigation between questions
-
-### 📈 Results & Analysis
-- [x] Overall score calculation
-- [x] Technical and communication scores
-- [x] Detailed feedback and suggestions
-- [x] Performance improvement tips
-- [x] AI-powered interview summary
-- [x] Visual score representation
-
-### 👤 Profile Management
-- [x] User profile viewing
-- [x] Account information management
-- [x] Interview history access
-
-### 🎨 UI/UX
-- [x] Beautiful gradient backgrounds
-- [x] Smooth animations (fade-in, slide-in, float, shimmer)
-- [x] Interactive hover effects
-- [x] Responsive design
-- [x] Modern card-based layout
-- [x] Custom scrollbar styling
-- [x] Glassmorphism effects
-- [x] Animated score counters
+### ⚡ Resilient AI & Dual Persistence
+- **OpenAI-Compatible AI (Groq Free / OpenAI / OpenRouter / Ollama)**: Works with ultra-fast free Groq (`llama-3.1-8b-instant`) or OpenAI, backed by a `10s` timeout, single-attempt retry protection, `60s` quota-error cooldown, and deterministic Smart Rubric fallback.
+- **Cloud Firestore + Local Fallback**: Persists `users`, `interviews`, `questions`, and `answers` in **Cloud Firestore** when Firebase credentials are configured, or falls back transparently to a thread-safe in-memory store for zero-config local runs.
 
 ---
 
 ## 🏗️ Architecture
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│                        Frontend (React)                     │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐      │
-│  │   Pages      │  │ Components   │  │  Services    │      │
-│  │  Login       │  │   Button     │  │    API       │      │
-│  │  Register    │  │    Card      │  │  Firebase    │      │
-│  │  Dashboard   │  │  ScoreCard   │  │              │      │
-│  │  Interview   │  │   Navbar     │  │              │      │
-│  └──────────────┘  └──────────────┘  └──────────────┘      │
-└──────────────────────────┬──────────────────────────────────┘
-                           │ HTTP/REST API
-                           ▼
-┌─────────────────────────────────────────────────────────────┐
-│                      Backend (Spring Boot)                  │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐      │
-│  │ Controllers  │  │   Services   │  │  Repositories│      │
-│  │   Auth       │  │  Interview   │  │    User      │      │
-│  │  Interview   │  │  Question    │  │  Interview   │      │
-│  │  Dashboard   │  │  AI Service  │  │   Question   │      │
-│  └──────────────┘  └──────────────┘  └──────────────┘      │
-│                           │                                   │
-│                           ▼                                   │
-│  ┌──────────────────────────────────────────────┐          │
-│  │         Spring AI OpenAI Integration          │          │
-│  │  - Question Generation                        │          │
-│  │  - Answer Evaluation                         │          │
-│  │  - Performance Analysis                       │          │
-│  └──────────────────────────────────────────────┘          │
-└─────────────────────────────────────────────────────────────┘
-                           │
-                           ▼
-┌─────────────────────────────────────────────────────────────┐
-│                      External Services                       │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐      │
-│  │   Firebase   │  │   OpenAI     │  │  (Future DB) │      │
-│  │ Auth Service │  │   API        │  │  PostgreSQL  │      │
-│  └──────────────┘  └──────────────┘  └──────────────┘      │
-└─────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart LR
+    U["Candidate Browser<br/>React 19 + Vite 8 + Tailwind"] -->|Firebase Auth<br/>Email / Google| FA["Firebase Auth"]
+    U -->|REST API + Bearer ID Token| SB["Spring Boot 3.3 API<br/>Java 17"]
+    SB -->|Resume PDF / Skill Analysis| RA["ResumeAnalyzerService<br/>Apache PDFBox"]
+    SB -->|Question Gen & Evaluation| AI["InterviewAIService<br/>Spring AI + Smart Rubric"]
+    AI -->|OpenAI-Compatible REST| LLM["Groq Free / OpenAI / Ollama"]
+    SB -->|Batch Writes & Queries| FS["Cloud Firestore<br/>(or In-Memory Fallback)"]
 ```
 
 ---
 
 ## 🛠️ Tech Stack
 
-### Backend
-| Technology | Version | Description |
-|------------|---------|-------------|
-| Java | 17 | Programming language |
-| Spring Boot | 3.3.0 | Application framework |
-| Spring AI | 1.0.0-M1 | AI integration framework |
-| Spring Web | - | REST API support |
-| Firebase Admin SDK | 9.2.0 | Firebase authentication |
-| Lombok | - | Code generation |
-| Maven | - | Build tool |
-| MySQL Connector | - | Database driver (future use) |
-
-### Frontend
-| Technology | Version | Description |
-|------------|---------|-------------|
-| React | 18 | UI library |
-| Vite | 5.x | Build tool |
-| Tailwind CSS | 3.4.17 | Styling framework |
-| React Router | 6.x | Routing |
-| Axios | 1.7.9 | HTTP client |
-| Firebase | 10.7.1 | Authentication |
-| JavaScript | ES6+ | Programming language |
+| Layer | Technologies |
+|---|---|
+| **Frontend** | React `19`, Vite `8`, React Router `6`, Tailwind CSS `3.4`, Axios `1.7`, Firebase Client SDK `10.7` |
+| **Backend** | Java `17`, Spring Boot `3.3.0`, Spring AI `1.0.0-M1`, Firebase Admin SDK `9.2.0`, Apache PDFBox `3.0.3`, Lombok |
+| **Database & Auth** | Cloud Firestore (NoSQL) + In-Memory Fallback, Firebase Authentication (Google Sign-In & Email/Password) |
+| **AI Providers** | Groq (`llama-3.1-8b-instant` / `llama-3.3-70b-versatile`), OpenAI, OpenRouter, Ollama, + Built-in Smart Rubric |
+| **Deployment & Testing** | Docker (`eclipse-temurin:17-jre-jammy`), Render, Vercel, JUnit 5, Spring MockMvc, ESLint |
 
 ---
 
-## 📦 Installation
+## 🚀 Quick Start
 
 ### Prerequisites
+- **Java 17+** (Maven wrapper `mvnw` / `mvnw.cmd` included)
+- **Node.js 18+** & **npm**
 
-- **Java 17** or higher
-- **Maven 3.6** or higher
-- **Node.js 18** or higher
-- **npm** or **yarn**
-- **Firebase Account** (free)
-- **OpenAI API Key** (optional, for AI features)
-
-### Backend Setup
-
-1. **Clone the repository**
+### 1. Clone the Repository
 ```bash
-git clone https://github.com/yourusername/AI-Mock-Interview.git
+git clone https://github.com/komal-k2005/AI-Mock-Interview.git
 cd AI-Mock-Interview
 ```
 
-2. **Navigate to backend directory**
+### 2. Configure Environment (Optional for Local Demo Mode)
+The app works immediately out-of-the-box using **Quick Demo Mode** + **Smart Rubric** + **In-Memory Store**. To enable live AI and Cloud Firestore:
 ```bash
-cd backend
-```
-
-3. **Install dependencies**
-```bash
-mvn clean install
-```
-
-4. **Configure environment variables**
-```bash
-# Copy the example file
-cp ../.env.example .env
-
-# Edit .env and add your credentials
-OPENAI_API_KEY=your-openai-api-key
-```
-
-5. **Configure Firebase**
-- Create a Firebase project at [Firebase Console](https://console.firebase.google.com/)
-- Enable Authentication (Email/Password and Google Sign-In)
-- Go to Project Settings → Service Accounts → Generate Private Key
-- Download the JSON file and rename it to `firebase-service-account.json`
-- Place it in `backend/src/main/resources/`
-
-6. **Run the backend**
-```bash
-mvn spring-boot:run
-```
-
-The backend will start on `http://localhost:8080`
-
-### Frontend Setup
-
-1. **Navigate to frontend directory**
-```bash
-cd frontend
-```
-
-2. **Install dependencies**
-```bash
-npm install
-```
-
-3. **Configure environment variables**
-```bash
-# Copy the example file
 cp .env.example .env
-
-# Edit .env and add your Firebase config
-VITE_FIREBASE_API_KEY=your-api-key
-VITE_FIREBASE_AUTH_DOMAIN=your-project.firebaseapp.com
-VITE_FIREBASE_PROJECT_ID=your-project-id
-VITE_FIREBASE_STORAGE_BUCKET=your-project.appspot.com
-VITE_FIREBASE_MESSAGING_SENDER_ID=your-sender-id
-VITE_FIREBASE_APP_ID=your-app-id
-VITE_FIREBASE_MEASUREMENT_ID=your-measurement-id
+cp frontend/.env.example frontend/.env
 ```
 
-4. **Run the frontend**
-```bash
-npm run dev
-```
-
-The frontend will start on `http://localhost:5173`
-
----
-
-## ⚙️ Configuration
-
-### Environment Variables
-
-#### Backend (`.env` at repository root)
-```env
-# OpenAI Configuration
-OPENAI_API_KEY=sk-proj-your-openai-api-key
-OPENAI_MODEL=gpt-4o-mini
-
-# Firebase & Cloud Firestore Configuration
-GOOGLE_APPLICATION_CREDENTIALS=path/to/firebase-service-account.json
-FIREBASE_CONFIG_FILE=firebase-service-account.json
-```
-
-#### Frontend (`frontend/.env`)
-```env
-# Firebase Configuration
-VITE_FIREBASE_API_KEY=your-api-key
-VITE_FIREBASE_AUTH_DOMAIN=your-project.firebaseapp.com
-VITE_FIREBASE_PROJECT_ID=your-project-id
-VITE_FIREBASE_STORAGE_BUCKET=your-project.appspot.com
-VITE_FIREBASE_MESSAGING_SENDER_ID=your-sender-id
-VITE_FIREBASE_APP_ID=your-app-id
-VITE_FIREBASE_MEASUREMENT_ID=your-measurement-id
-
-# API Configuration
-VITE_API_URL=http://localhost:8080
-```
-
-### Firebase Setup
-
-1. **Create Firebase Project**
-   - Go to [Firebase Console](https://console.firebase.google.com/)
-   - Click "Add project"
-   - Follow the setup wizard
-
-2. **Enable Authentication**
-   - Go to "Authentication" → "Sign-in method"
-   - Enable "Email/Password"
-   - Enable "Google"
-   - Configure Google Sign-In with your project details
-
-3. **Get Firebase Config**
-   - Go to Project Settings → General → Your apps
-   - Add a Web app
-   - Copy the configuration
-   - Update `.env` file
-
-4. **Generate Service Account Key**
-   - Go to Project Settings → Service Accounts
-   - Click "Generate new private key"
-   - Download and save as `firebase-service-account.json`
-   - Place in `backend/src/main/resources/`
-
----
-
-## 🚀 Usage
-
-### Getting Started
-
-1. **Start the Backend**
+### 3. Run the Backend (`http://localhost:8080`)
 ```bash
 cd backend
-mvn spring-boot:run
+./mvnw.cmd spring-boot:run   # Windows PowerShell
+# ./mvnw spring-boot:run     # macOS / Linux
 ```
 
-2. **Start the Frontend**
+### 4. Run the Frontend (`http://localhost:5173`)
 ```bash
 cd frontend
+npm install
 npm run dev
 ```
 
-3. **Open Browser**
-Navigate to `http://localhost:5173`
-
-### User Flow
-
-1. **Register**
-   - Click "Register" in the navbar
-   - Fill in your details
-   - Verify your email
-   - Sign in
-
-2. **Setup Interview**
-   - Go to Dashboard
-   - Click "New Interview"
-   - Configure interview parameters
-   - Start interview
-
-3. **Take Interview**
-   - Answer questions one by one
-   - Use hints if needed
-   - Submit your answers
-
-4. **View Results**
-   - See your overall score
-   - Read detailed feedback
-   - Check improvement suggestions
-
-5. **Track Progress**
-   - View interview history
-   - Monitor performance metrics
-   - Practice more interviews
+Open `http://localhost:5173` — sign in with Google/Email (when Firebase is configured) or click **⚡ Quick Demo Mode (Local Dev)** to start immediately.
 
 ---
 
-## 📚 API Documentation
+## ⚙️ Free AI & Firebase Setup
 
-### Authentication Endpoints
+### Free Ultra-Fast AI via Groq (< 1s Responses)
+1. Create a free API key at [console.groq.com/keys](https://console.groq.com/keys).
+2. Update your root `.env` (automatically imported by [application.properties](backend/src/main/resources/application.properties)):
+   ```env
+   OPENAI_BASE_URL=https://api.groq.com/openai
+   OPENAI_MODEL=llama-3.1-8b-instant
+   OPENAI_API_KEY=gsk_your_free_groq_key
+   AI_TIMEOUT_SECONDS=10
+   ```
 
-#### Register User
-```http
-POST /api/auth/register
-Content-Type: application/json
-
-{
-  "name": "John Doe",
-  "email": "john@example.com",
-  "password": "securePassword123"
-}
-```
-
-#### Login User
-```http
-POST /api/auth/login
-Content-Type: application/json
-
-{
-  "email": "john@example.com",
-  "password": "securePassword123"
-}
-```
-
-#### Google Sign-In
-```http
-POST /api/auth/google
-Content-Type: application/json
-
-{
-  "idToken": "google-id-token"
-}
-```
-
-#### Verify Email
-```http
-GET /api/auth/verify-email/{email}
-```
-
-### Interview Endpoints
-
-#### Create Interview
-```http
-POST /api/interviews
-Content-Type: application/json
-
-{
-  "targetRole": "Java Developer",
-  "interviewType": "Technical",
-  "difficulty": "Medium",
-  "numberOfQuestions": 10
-}
-```
-
-#### Get Interview
-```http
-GET /api/interviews/{id}
-```
-
-#### Get Interview Questions
-```http
-GET /api/interviews/{id}/questions
-```
-
-### Question Endpoints
-
-#### Submit Answer
-```http
-POST /api/questions/{id}/answer
-Content-Type: application/json
-
-{
-  "answer": "Your answer here",
-  "questionId": 1
-}
-```
-
-### Dashboard Endpoints
-
-#### Get Dashboard Statistics
-```http
-GET /api/dashboard
-Authorization: Bearer {token}
-```
+### Firebase Auth & Cloud Firestore
+1. In [Firebase Console](https://console.firebase.google.com/), enable **Authentication** (**Email/Password** & **Google**) and create a **Firestore Database**.
+2. Copy your Web App config into `frontend/.env` using `VITE_FIREBASE_*` keys (see [frontend/.env.example](frontend/.env.example)).
+3. Generate a **Service Account Private Key** JSON and either:
+   - Save it as `backend/src/main/resources/firebase-service-account.json`, **or**
+   - Set `GOOGLE_APPLICATION_CREDENTIALS` in `.env` (supports file path, raw JSON, or base64-encoded JSON).
 
 ---
 
-## 🎨 UI/UX Features
+## 📚 API Reference
 
-### Animations
-- **Fade-in**: Smooth entry animations for pages and components
-- **Slide-in**: Elements slide in from sides
-- **Float**: Background elements with floating animation
-- **Shimmer**: Loading and error state effects
-- **Bounce**: Interactive button animations
-- **Glow**: Focus states and hover effects
-
-### Design System
-- **Gradient Backgrounds**: Beautiful color gradients
-- **Glassmorphism**: Modern glass-like effects
-- **Card-based Layout**: Clean, organized content
-- **Responsive Design**: Mobile-friendly interface
-- **Custom Scrollbar**: Styled scrollbars
-- **Animated Counters**: Score animations
-
-### Color Palette
-- **Primary**: Indigo (#6366f1) to Purple (#a855f7)
-- **Secondary**: Blue (#3b82f6) to Cyan (#06b6d4)
-- **Success**: Green (#22c55e) to Emerald (#10b981)
-- **Danger**: Red (#ef4444) to Pink (#ec4899)
-- **Background**: Gradient backgrounds with floating elements
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/api/auth/register` | Register user (Firebase Admin or local dev fallback) |
+| `POST` | `/api/auth/login` | Login in local dev mode / guide Firebase client auth |
+| `POST` | `/api/auth/google` | Verify Firebase ID token and upsert user profile |
+| `GET` | `/api/auth/verify-email/{email}` | Check email verification status |
+| `POST` | `/api/interviews/parse-resume` | Extract text & skills from uploaded `.pdf`, `.txt`, `.md` |
+| `POST` | `/api/interviews/analyze-profile` | Compute Resume–JD fit score, matched skills & skill gaps |
+| `POST` | `/api/interviews` | Create tailored interview & batch-generate questions |
+| `GET` | `/api/interviews` | List interviews for the active user |
+| `GET` | `/api/interviews/{id}` | Get full interview report, questions, and answers |
+| `GET` | `/api/interviews/{id}/questions` | Get questions, saved answers, and AI/DB status |
+| `POST` | `/api/interviews/{id}/complete` | Finalize interview summary, strengths & growth areas |
+| `DELETE` | `/api/interviews/{id}` | Delete interview and associated questions/answers |
+| `POST` | `/api/questions/{id}/answer` | Evaluate & save answer with 4-dimension score |
+| `GET` | `/api/questions/{id}/hint` | Get tailored coaching hint & expected points |
+| `GET` | `/api/questions/{id}/sample-answer` | Get model answer (`STAR` or `Technical + Metrics`) |
+| `GET` | `/api/dashboard` | Get aggregated analytics, score trend & skill insights |
 
 ---
 
-## 🔒 Security
+## 🌐 Free Cloud Deployment
 
-### Implemented Security Measures
+| Component | Recommended Free Tier | Root Directory |
+|---|---|---|
+| **Frontend** | **Vercel** (Hobby Plan, SPA rewrite via [frontend/vercel.json](frontend/vercel.json)) | `frontend` |
+| **Backend** | **Render** (Free Docker Web Service via [backend/Dockerfile](backend/Dockerfile) on `eclipse-temurin:17-jre-jammy`) | `backend` |
+| **Database & Auth** | **Firebase Spark Plan** (Auth + Cloud Firestore) | — |
+| **AI Inference** | **Groq Free Tier** (`llama-3.1-8b-instant`) | — |
 
-1. **Environment Variables**
-   - API keys stored in environment variables
-   - No hardcoded credentials in source code
-   - `.env` files protected by `.gitignore`
-
-2. **Firebase Authentication**
-   - Secure token-based authentication
-   - Email verification required
-   - Password reset functionality
-   - OAuth2 for Google Sign-In
-
-3. **CORS Configuration**
-   - Configured for specific origins
-   - Supports multiple frontend ports
-   - Prevents unauthorized cross-origin requests
-
-4. **Input Validation**
-   - Server-side validation
-   - Client-side validation
-   - SQL injection prevention (when database added)
-
-5. **Secure Communication**
-   - HTTPS recommended for production
-   - Secure Firebase SDK
-   - Encrypted authentication tokens
-
-### Best Practices
-
-- Never commit `.env` files
-- Rotate API keys regularly
-- Use strong passwords
-- Enable 2FA on Firebase
-- Monitor API usage
-- Keep dependencies updated
+### Deployment Checklist
+1. **Render (Backend)**: Set `PORT=8080`, `OPENAI_BASE_URL=https://api.groq.com/openai`, `OPENAI_MODEL=llama-3.1-8b-instant`, `OPENAI_API_KEY`, `GOOGLE_APPLICATION_CREDENTIALS` (base64 service account JSON), and `FRONTEND_URL` (your Vercel URL).
+2. **Vercel (Frontend)**: Set `VITE_API_URL` (your Render URL, no trailing `/`) and all `VITE_FIREBASE_*` variables.
+3. **Firebase Console**: Add your Vercel domain (`your-app.vercel.app`) under **Authentication → Settings → Authorized domains**.
 
 ---
 
-## 🌐 Deployment
+## 🧪 Verification & Testing
 
-### Frontend Deployment
-
-#### Vercel (Recommended)
+### Backend (JUnit 5 + Spring MockMvc)
 ```bash
-npm install -g vercel
-vercel
+cd backend
+./mvnw.cmd test   # or ./mvnw test
 ```
+Covers resume PDF/text skill extraction ([ResumeAnalyzerServiceTest](backend/src/test/java/com/mockinterview/backend/ResumeAnalyzerServiceTest.java)) and the full interview lifecycle including `Technical + HR` progressive difficulty and sample answers ([InterviewFlowIntegrationTest](backend/src/test/java/com/mockinterview/backend/InterviewFlowIntegrationTest.java)).
 
-#### Netlify
+### Frontend (ESLint + Vite Production Build)
 ```bash
-npm install -g netlify-cli
+cd frontend
+npm run lint
 npm run build
-netlify deploy --prod
 ```
-
-#### Firebase Hosting
-```bash
-npm install -g firebase-tools
-firebase login
-firebase init
-firebase deploy
-```
-
-### Backend Deployment
-
-#### Render (Recommended)
-1. Connect GitHub repository
-2. Configure build settings
-3. Add environment variables
-4. Deploy automatically
-
-#### Railway
-1. Connect GitHub repository
-2. Configure project
-3. Deploy with one click
-
-#### Google Cloud Run
-```bash
-# Build Docker image
-docker build -t ai-mock-interview .
-
-# Push to Container Registry
-gcloud builds submit --tag gcr.io/PROJECT_ID/ai-mock-interview
-
-# Deploy to Cloud Run
-gcloud run deploy ai-mock-interview --image gcr.io/PROJECT_ID/ai-mock-interview --platform managed
-```
-
-### Recommended Free Hosting Stack
-
-| Service | Platform | Cost |
-|---------|----------|------|
-| Frontend | Vercel | Free |
-| Backend | Render | Free (with cold starts) |
-| Database | Firebase Firestore | Free tier |
-| Authentication | Firebase Auth | Free tier |
 
 ---
 
-## 🧪 Testing
+## 📂 Project Structure
 
-### Backend Testing
-```bash
-cd backend
-mvn test
+```text
+AI-Mock-Interview/
+├── .env.example
+├── README.md
+├── backend/
+│   ├── Dockerfile                 # Multi-stage Maven + Jammy JRE (glibc for Firestore gRPC)
+│   ├── pom.xml
+│   └── src/
+│       ├── main/java/com/mockinterview/backend/
+│       │   ├── config/            # CorsConfig, FirebaseConfig, SecurityConfig
+│       │   ├── controller/        # Auth, Interview, Question, Dashboard REST APIs
+│       │   ├── dto/               # Request DTOs (Interview, ProfileAnalysis, Answer, Auth)
+│       │   ├── entity/            # User, Interview, Question, Answer, Evaluation
+│       │   ├── repository/        # FirestoreStoreHelper + Firestore/In-Memory repositories
+│       │   └── service/           # ResumeAnalyzer, InterviewAIService, AuthContext, Services
+│       ├── main/resources/        # application.properties & firebase-service-account.example.json
+│       └── test/                  # JUnit 5 & MockMvc integration tests
+└── frontend/
+    ├── vercel.json                # SPA routing fallback for React Router
+    ├── package.json
+    └── src/
+        ├── components/            # Navbar, Sidebar, QuestionCard, ScoreCard, Card, Button, ErrorBoundary
+        ├── pages/                 # Dashboard, InterviewSetup, Interview, Result, Login, Register, Profile
+        └── services/              # api.js (Axios + auth headers), firebase.js (v10 modular SDK)
 ```
-
-### Frontend Testing
-```bash
-cd frontend
-npm test
-```
-
-### Manual Testing Checklist
-
-- [ ] User registration works
-- [ ] Email verification works
-- [ ] Login with email/password works
-- [ ] Google Sign-In works
-- [ ] Password reset works
-- [ ] Interview creation works
-- [ ] Question answering works
-- [ ] Answer evaluation works
-- [ ] Results display correctly
-- [ ] Dashboard statistics are accurate
-- [ ] All animations work smoothly
-- [ ] Responsive design works on mobile
-
----
-
-## 📊 Performance
-
-### Optimization Strategies
-
-1. **Frontend**
-   - Code splitting with React.lazy
-   - Image optimization
-   - CSS minification
-   - Tree shaking
-   - Lazy loading
-
-2. **Backend**
-   - Connection pooling
-   - Response caching
-   - Async processing
-   - Database indexing (when added)
-
-3. **API**
-   - Pagination for large datasets
-   - Rate limiting
-   - Response compression
-   - Optimized queries
-
----
-
-## 🤝 Contributing
-
-Contributions are welcome! Please follow these steps:
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
-
-### Development Guidelines
-
-- Follow the existing code style
-- Write meaningful commit messages
-- Add tests for new features
-- Update documentation
-- Ensure all tests pass
 
 ---
 
 ## 📝 License
 
-This project is licensed under the MIT License - see the LICENSE file for details.
-
----
-
-## 🙏 Acknowledgments
-
-- [Spring AI](https://spring.io/projects/spring-ai) for AI integration
-- [Firebase](https://firebase.google.com/) for authentication services
-- [OpenAI](https://openai.com/) for AI capabilities
-- [Tailwind CSS](https://tailwindcss.com/) for styling
-- [Vite](https://vitejs.dev/) for build tooling
-
----
-
-## 📞 Support
-
-For support, please open an issue in the GitHub repository or contact the maintainers.
-
----
+Licensed under the MIT License.
 
 <div align="center">
 
-**Built with ❤️ using modern technologies**
-
-⭐ Star this repository if it helped you!
+⭐ Star this repository if you found it helpful!
 
 </div>
